@@ -58,6 +58,19 @@ type ConfigProfile struct {
 	ActiveInbounds          []Inbound `json:"activeInbounds"`
 }
 
+// ConfigProfileFull mirrors a profile of GetConfigProfilesCommand.
+type ConfigProfileFull struct {
+	UUID   string          `json:"uuid"`
+	Name   string          `json:"name"`
+	Config json.RawMessage `json:"config"`
+	Nodes  []struct {
+		UUID        string `json:"uuid"`
+		Name        string `json:"name"`
+		CountryCode string `json:"countryCode"`
+	} `json:"nodes"`
+	UpdatedAt time.Time `json:"updatedAt"`
+}
+
 type Inbound struct {
 	UUID        string          `json:"uuid"`
 	ProfileUUID string          `json:"profileUuid"`

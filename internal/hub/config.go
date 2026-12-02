@@ -395,6 +395,62 @@ type Remnawave struct {
 	// shows up on a device another account already had. nil means notify
 	// mode with defaults.
 	Trials *trials.Rule `yaml:"trials" json:"trials,omitempty"`
+	// Bridges is the bridge map page; nil or not enabled means off.
+	Bridges *BridgeMap `yaml:"bridges" json:"bridges,omitempty"`
+}
+
+// BridgeMap draws the panel's bridges on a world map: which node forwards to
+// which (read from the config profiles) and the traffic on each link (from
+// the outbound counters).
+type BridgeMap struct {
+	Enabled bool `yaml:"enabled" json:"enabled"`
+	// Nodes are the node UUIDs drawn as bridges. Empty draws every node whose
+	// outbounds reach another node of the panel.
+	Nodes []string `yaml:"nodes" json:"nodes,omitempty"`
+	// Aliases send an outbound address the hub cannot match by name or IP to
+	// a node: host or IP -> node UUID.
+	Aliases map[string]string `yaml:"aliases" json:"aliases,omitempty"`
+	// MetricsURL is an optional Prometheus text endpoint with exact
+	// remnawave_node_outbound_{upload,download}_bytes counters (the panel's
+	// metrics port). It may carry user:pass@, which is a secret. Without it
+	// the counters come from the panel API, rounded to 0.01 of their unit.
+	MetricsURL string `yaml:"metrics_url" json:"metrics_url,omitempty"`
+}
+
+// BridgesOn reports whether the bridge map is turned on.
+func (r *Remnawave) BridgesOn() bool {
+	return r != nil && r.Bridges != nil && r.Bridges.Enabled
+}
+
+func (b *BridgeMap) normalize() error {
+	if b == nil {
+		return nil
+	}
+	var nodes []string
+	for _, n := range b.Nodes {
+		if n = strings.TrimSpace(n); n != "" && !slices.Contains(nodes, n) {
+			nodes = append(nodes, n)
+		}
+	}
+	b.Nodes = nodes
+	if len(b.Aliases) > 0 {
+		al := map[string]string{}
+		for k, v := range b.Aliases {
+			k = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(k), "."))
+			if v = strings.TrimSpace(v); k != "" && v != "" {
+				al[k] = v
+			}
+		}
+		b.Aliases = al
+	}
+	b.MetricsURL = strings.TrimSpace(b.MetricsURL)
+	if b.MetricsURL != "" {
+		u, err := url.Parse(b.MetricsURL)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			return fmt.Errorf("remnawave.bridges.metrics_url: want http(s)://host:port/path")
+		}
+	}
+	return nil
 }
 
 var envRef = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)\}`)
@@ -643,6 +699,9 @@ func (c *Config) normalize() error {
 			return err
 		}
 		if err := c.Remnawave.Trials.Effective().Validate(); err != nil {
+			return err
+		}
+		if err := c.Remnawave.Bridges.normalize(); err != nil {
 			return err
 		}
 	}

@@ -84,6 +84,16 @@ func (c *Client) NodesMetrics(ctx context.Context) ([]NodeMetrics, error) {
 	return r.Nodes, err
 }
 
+// ConfigProfiles lists every config profile with its full Xray config and the
+// nodes on it (GET /api/config-profiles). The configs hold keys and user
+// ids: callers keep only what they need from them.
+func (c *Client) ConfigProfiles(ctx context.Context) ([]ConfigProfileFull, error) {
+	r, err := get[struct {
+		ConfigProfiles []ConfigProfileFull `json:"configProfiles"`
+	}](ctx, c, "/api/config-profiles", nil)
+	return r.ConfigProfiles, err
+}
+
 // NodesStatistics is per-node daily traffic for the last 7 days (GET /api/system/stats/nodes).
 func (c *Client) NodesStatistics(ctx context.Context) ([]NodeDayTraffic, error) {
 	r, err := get[struct {

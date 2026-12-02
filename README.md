@@ -71,6 +71,7 @@ UptimeForge runs real checks **from many networks at once** — your home ISP, d
 - **Panel at a glance** — users online, nodes up and traffic on top of the dashboard.
 - **Users-gone alert** — a node that drops from a thousand users to two is alive but unreachable: that's how a DPI ban looks.
 - **Node lost by the panel** — its own alert, folded with the node's agent.
+- **Bridge map** — a world map of your bridges, drawn from the panel's config profiles: lines from Moscow to the exits abroad, as thick and as fast as the traffic on them right now; balancer standbys dashed. Opt-in.
 - **Server metrics** — CPU with steal and iowait, memory, disks, I/O, traffic, TCP; Zabbix-style thresholds that don't flap.
 - **Public status pages** — by check groups or by **VPN locations**: a flag, your name for it and a status, nothing internal.
 - **Live charts** — the server page opens on a **1 min** range: a point a second, streamed from the agent while the page is open.

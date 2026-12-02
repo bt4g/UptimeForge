@@ -201,7 +201,31 @@ export interface HubConfig {
   telegram?: { token: string; chat_id: number; topics?: Record<string, number>; routes?: Record<string, TelegramRoute>; rules?: TelegramRule[]; api_url?: string; proxy?: string; admins?: number[] } | null;
   webhook?: { url: string; headers?: Record<string, string>; secret?: string } | null;
   status_relay?: StatusRelayConfig | null;
-  remnawave?: { url: string; token: string; headers?: Record<string, string> ; drop?: { off?: boolean; percent?: number; min_users?: number; window?: string }; prune?: boolean; abuse?: AbuseRule; trials?: TrialsRule } | null;
+  remnawave?: { url: string; token: string; headers?: Record<string, string> ; drop?: { off?: boolean; percent?: number; min_users?: number; window?: string }; prune?: boolean; abuse?: AbuseRule; trials?: TrialsRule; bridges?: BridgeMapConfig } | null;
+}
+
+/** remnawave.bridges: the bridge map page (off unless enabled). metrics_url's login comes back masked. */
+export interface BridgeMapConfig { enabled: boolean; nodes?: string[]; aliases?: Record<string, string>; metrics_url?: string }
+export interface BridgeNode { uuid: string; name: string; country: string; address: string; online: boolean; disabled?: boolean; users: number; bridge: boolean }
+export interface BridgeExternal { id: string; host: string; country?: string }
+export interface BridgeTag {
+  tag: string; protocol: string; address: string; port?: number; network?: string; security?: string; balancers?: string[];
+  /** bits per second; null while unknown. */
+  up_bps: number | null; down_bps: number | null;
+  /** The rate is unknown because the panel's rounded counter is too coarse for it. */
+  coarse?: boolean;
+}
+export interface BridgeLink {
+  id: string; from: string; to: string; to_kind: 'node' | 'external'; tags: BridgeTag[];
+  up_bps: number | null; down_bps: number | null; active: boolean;
+  /** Some tags have no rate: the numbers are a lower bound. */
+  partial?: boolean;
+  /** [unix seconds, bits per second], one a minute over the last hour; only on active links. */
+  history?: [number, number][];
+}
+export interface BridgeView {
+  enabled: boolean; configured: boolean; fetched?: string; error?: string; source?: 'api' | 'metrics';
+  mode?: 'auto' | 'marked'; nodes?: BridgeNode[]; externals?: BridgeExternal[]; links?: BridgeLink[]; candidates?: string[];
 }
 
 /** status_relay: where the hub pushes its status pages (secret masked by the hub). */
@@ -245,6 +269,8 @@ export interface Meta {
   check_types: string[]; check_catalog: CatalogEntry[]; user: User;
   /** The built-in server thresholds; settings override them metric by metric. */
   host_rules: HostRule[];
+  /** Whether the bridge map page is turned on. */
+  bridges?: boolean;
 }
 
 export interface RunOutcome { probe: string; name: string; region?: string; result?: Result; error?: string }
@@ -564,6 +590,8 @@ export const useRollout = () =>
   useQuery({ queryKey: ['rollout'], queryFn: () => api<Rollout>('GET', '/api/v1/agents/rollout'), refetchInterval: 10_000 });
 export const useRemnawave = (o?: Live) =>
   useQuery({ queryKey: ['remnawave'], queryFn: () => api<RemnawaveView>('GET', '/api/v1/remnawave'), ...cadence(o, 30_000) });
+export const useBridges = (o?: Live) =>
+  useQuery({ queryKey: ['bridges'], queryFn: () => api<BridgeView>('GET', '/api/v1/bridges'), ...cadence(o, 30_000) });
 /** q is a window from useWindow. */
 export const useRemnawaveUsers = (q: string, enabled = true) =>
   useQuery({
