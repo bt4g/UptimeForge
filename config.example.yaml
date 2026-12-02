@@ -176,3 +176,13 @@ telegram:
 # remnawave:
 #   url: https://panel.example.com
 #   token: ${UF_REMNAWAVE_TOKEN}
+#   # The bridge map page (off by default). Links come from the config
+#   # profiles: an outbound to another node's address is a link. Traffic comes
+#   # from the outbound counters of the panel API (rounded to 0.01 of a unit),
+#   # or exactly from metrics_url: the panel's Prometheus endpoint.
+#   bridges:
+#     enabled: true
+#     nodes: []                # node UUIDs drawn as bridges; empty = every node with a link
+#     aliases:                 # an outbound address the hub cannot match -> node UUID
+#       80.47.20.58: 0af6c90a-0000-4000-8000-000000000000
+#     metrics_url: http://user:${UF_RW_METRICS_PASS}@127.0.0.1:3001/metrics
