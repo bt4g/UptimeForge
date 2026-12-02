@@ -38,10 +38,12 @@ func CounterOf(s remnawave.Size) (Counter, error) {
 	return Counter{Bytes: float64(b), Quantum: q}, nil
 }
 
-// Rate is bytes per second each way.
+// Rate is bytes per second each way. Coarse marks a rate that is unknown
+// because the counter moves in steps too big for it.
 type Rate struct {
-	Up   float64 `json:"up"`
-	Down float64 `json:"down"`
+	Up     float64
+	Down   float64
+	Coarse bool
 }
 
 // Point is one value of a link's history. It goes out as [unix seconds,
@@ -76,6 +78,18 @@ type Rates struct {
 	mu      sync.Mutex
 	series  map[TagKey][]sample
 	history map[string][]Point
+	source  string
+}
+
+// UseSource names where the counters come from. A different source starts
+// every counter over: an exact counter and a rounded one of the same tag
+// differ by up to half a step, which would read as a burst.
+func (r *Rates) UseSource(src string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if src != r.source {
+		r.source, r.series = src, map[TagKey][]sample{}
+	}
 }
 
 // TagKey names one outbound counter.
@@ -113,10 +127,13 @@ func dropped(prev, cur Counter) bool {
 	return cur.Bytes < prev.Bytes-math.Max(prev.Quantum, cur.Quantum)
 }
 
-// Rate is the rate of a counter at the given time, false until a minute of
-// samples is there. Over the usual window; when the counter moved less than
-// minQuanta steps in it, over the oldest sample up to maxWindow back, so a
-// counter that only shows 0.01 TiB steps does not read as idle between them.
+// Rate is the rate of a counter at the given time, false while it cannot be
+// told. Each direction is taken over the usual window; a coarse counter
+// (the panel API shows "2.83 TiB", moving in 0.01 TiB steps) that moved fewer
+// than minQuanta steps in it is taken over up to maxWindow instead. What is
+// still too coarse is unknown, never zero (Rate.Coarse says so): no step in
+// the window is a zero only when even one step would be under idleBound, and
+// two to four steps count only over the whole stretched window.
 func (r *Rates) Rate(at time.Time, node, tag string) (Rate, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -128,33 +145,63 @@ func (r *Rates) Rate(at time.Time, node, tag string) (Rate, bool) {
 	if at.Sub(last.t) > staleAfter { // the counter stopped coming: no claim about now
 		return Rate{}, false
 	}
-	pick := func(span time.Duration) (sample, bool) {
-		var best sample
-		found := false
+	// oldest is the oldest sample within span of the last one.
+	oldest := func(span time.Duration) (sample, bool) {
 		for _, x := range s[:len(s)-1] {
 			if last.t.Sub(x.t) <= span {
 				return x, true
 			}
-			best, found = x, true
 		}
-		return best, found && last.t.Sub(best.t) <= span
+		return sample{}, false
 	}
-	from, ok := pick(window)
+	from, ok := oldest(window)
 	if !ok || last.t.Sub(from.t) < minSpan {
 		return Rate{}, false
 	}
-	q := math.Max(last.up.Quantum, last.down.Quantum)
-	moved := math.Max(last.up.Bytes-from.up.Bytes, last.down.Bytes-from.down.Bytes)
-	if q > 1 && moved < minQuanta*q {
-		if older, ok := pick(maxWindow); ok {
-			from = older
+	from30, _ := oldest(maxWindow)
+	var out Rate
+	for _, dir := range []struct {
+		get func(sample) Counter
+		set func(float64)
+	}{
+		{func(x sample) Counter { return x.up }, func(v float64) { out.Up = v }},
+		{func(x sample) Counter { return x.down }, func(v float64) { out.Down = v }},
+	} {
+		v, ok := direction(dir.get(last), dir.get(from), dir.get(from30), last.t.Sub(from.t), last.t.Sub(from30.t))
+		if !ok {
+			return Rate{Coarse: true}, false
 		}
+		dir.set(v)
 	}
-	dt := last.t.Sub(from.t).Seconds()
-	return Rate{
-		Up:   math.Max(0, last.up.Bytes-from.up.Bytes) / dt,
-		Down: math.Max(0, last.down.Bytes-from.down.Bytes) / dt,
-	}, true
+	return out, true
+}
+
+// idleBound is the rate under which a counter that did not move a step reads
+// as idle: 100 kbit/s is nothing on a map of bridges.
+const idleBound = 100e3 / 8
+
+// direction is one direction's rate from the last sample and the oldest ones
+// within the usual and the stretched window.
+func direction(last, from, from30 Counter, dt, dt30 time.Duration) (float64, bool) {
+	q := last.Quantum
+	moved := math.Max(0, last.Bytes-from.Bytes)
+	if q <= 1 || moved >= minQuanta*q {
+		return moved / dt.Seconds(), true
+	}
+	moved30 := math.Max(0, last.Bytes-from30.Bytes)
+	steps := moved30 / q
+	switch {
+	case steps >= minQuanta:
+		return moved30 / dt30.Seconds(), true
+	case steps < 0.5: // not a single step
+		if q/dt30.Seconds() < idleBound {
+			return 0, true
+		}
+		return 0, false
+	case steps >= 1.5 && dt30 >= maxWindow-time.Minute: // two steps or more: within ±25%
+		return moved30 / dt30.Seconds(), true
+	}
+	return 0, false
 }
 
 // Forget drops the counters keep says no to (tags and nodes gone from the panel).

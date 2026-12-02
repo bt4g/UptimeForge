@@ -74,6 +74,9 @@ type LinkTag struct {
 	Outbound
 	Up   *float64 `json:"up_bps"`
 	Down *float64 `json:"down_bps"`
+	// Coarse: the rate is unknown because the panel's rounded counter moves
+	// in steps too big for it; exact counters (metrics_url) would tell.
+	Coarse bool `json:"coarse,omitempty"`
 }
 
 // Link is a bridge → target edge: every outbound of the bridge that leads
@@ -87,6 +90,7 @@ type Link struct {
 	Up      *float64  `json:"up_bps"`
 	Down    *float64  `json:"down_bps"`
 	Active  bool      `json:"active"`
+	Partial bool      `json:"partial,omitempty"` // some tags have no rate; Up and Down sum the known ones
 	History []Point   `json:"history,omitempty"` // total bits per second, last hour
 }
 
@@ -138,6 +142,9 @@ func Build(in Input, rates *Rates, at time.Time) Map {
 				continue
 			}
 			for _, ob := range obs {
+				if _, aliased := aliases[normHost(ob.Address)]; ob.Private && !aliased {
+					continue // a local helper, unless an alias says which node it is
+				}
 				ips := resolve(ob.Address)
 				to, kind := MatchFrom(nodeID, ob.Address, ips, matchNodes, aliases), "node"
 				if to == "" {
@@ -220,22 +227,27 @@ func addTag(links []Link, from, to, kind string, ob Outbound) []Link {
 	return append(links, Link{ID: from + ">" + to, From: from, To: to, ToKind: kind, Tags: []LinkTag{{Outbound: ob}}})
 }
 
-// fillRates sums the known tag rates into the link, in bits per second.
+// fillRates sums the tag rates into the link, in bits per second. A link
+// with an unknown tag is partial when the known ones carry traffic, and
+// unknown when they do not: the unknown tag may be the busy one.
 func fillRates(l *Link, rates *Rates, at time.Time) {
 	var up, down float64
-	known := false
+	known, unknown := false, false
 	for i := range l.Tags {
 		t := &l.Tags[i]
 		r, ok := rates.Rate(at, l.From, t.Tag)
 		if !ok {
+			unknown, t.Coarse = true, r.Coarse
 			continue
 		}
 		u, d := r.Up*8, r.Down*8
 		t.Up, t.Down = &u, &d
 		up, down, known = up+u, down+d, true
 	}
-	if known {
-		l.Up, l.Down = &up, &down
-		l.Active = up+down > 0
+	if !known || (unknown && up+down == 0) {
+		return
 	}
+	l.Up, l.Down = &up, &down
+	l.Active = up+down > 0
+	l.Partial = unknown
 }

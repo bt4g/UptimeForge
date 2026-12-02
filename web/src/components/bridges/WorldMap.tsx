@@ -118,14 +118,15 @@ export function WorldMap({ sites, routes, countries, colors, selected, onSelect,
     const focus = (ids: string[]) => !selected || ids.includes(selected);
     const routeOn = (r: MapRoute) => focus([r.id, r.from, r.to]);
     const glow = colors.primary;
-    const lines = (rs: MapRoute[], extra: object) => rs.filter((r) => byId.has(r.from) && byId.has(r.to)).map((r) => ({
+    const placed = (rs: MapRoute[]) => rs.filter((r) => byId.has(r.from) && byId.has(r.to));
+    const lines = (rs: MapRoute[], extra: object) => rs.map((r) => ({
       id: r.id,
       coords: [byId.get(r.from)!.at, byId.get(r.to)!.at],
       hint: r.hint,
       lineStyle: { opacity: routeOn(r) ? undefined : 0.08, ...extra },
     }));
-    const idle = routes.filter((r) => !r.active);
-    const live = routes.filter((r) => r.active);
+    const idle = placed(routes).filter((r) => !r.active);
+    const live = placed(routes).filter((r) => r.active);
     const tiers = [0, 1, 2].map((t) => live.filter((r) => tier(r.bps ?? 0) === t));
     const speeds = [7, 4, 2.2];
     const sizes = [3.5, 4.5, 6];

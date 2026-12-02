@@ -40,4 +40,9 @@ func TestMatchSkipsSelf(t *testing.T) {
 	if got := MatchFrom("a", "b.example", nil, nodes, nil); got != "b" {
 		t.Errorf("got %q, want b", got)
 	}
+	// Two nodes on one server: an outbound to a's own name is not a link to b.
+	shared := []Node{{UUID: "a", Address: "a.example", IPs: []string{"1.2.3.4"}}, {UUID: "b", Address: "b.example", IPs: []string{"1.2.3.4"}}}
+	if got := MatchFrom("a", "a.example", []string{"1.2.3.4"}, shared, nil); got != "" {
+		t.Errorf("own name on a shared IP matched %q", got)
+	}
 }

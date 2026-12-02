@@ -127,6 +127,46 @@ func TestBuildMarkedAndRates(t *testing.T) {
 	}
 }
 
+// A link whose busy tag is unknown is not shown idle: unknown while the known
+// tags carry nothing, partial (a lower bound) while they carry traffic.
+func TestBuildPartialLink(t *testing.T) {
+	in := testInput()
+	in.Bridges = []string{"msk"}
+	r := NewRates()
+	for i := 0; i <= 4; i++ { // EU-EE idle, EE has no counter at all
+		r.Observe(t0.Add(time.Duration(i)*30*time.Second), "msk", "EU-EE", exact(0), exact(0))
+	}
+	for _, l := range Build(in, r, t0.Add(2*time.Minute)).Links {
+		if l.To == "ee" && (l.Up != nil || l.Active) {
+			t.Fatalf("idle known tag + unknown tag read as %v active %v; want unknown", l.Up, l.Active)
+		}
+	}
+	for i := 1; i <= 4; i++ {
+		r.Observe(t0.Add(time.Duration(4+i)*30*time.Second), "msk", "EU-EE", exact(float64(i)*1e6), exact(0))
+	}
+	for _, l := range Build(in, r, t0.Add(4*time.Minute)).Links {
+		if l.To == "ee" && (l.Up == nil || !l.Partial || !l.Active) {
+			t.Fatalf("busy known tag + unknown tag: up %v partial %v; want a partial rate", l.Up, l.Partial)
+		}
+	}
+}
+
+// A private outbound is a local helper unless an alias names its node.
+func TestBuildPrivateNeedsAlias(t *testing.T) {
+	in := testInput()
+	in.Profiles = []Profile{{UUID: "p", Nodes: []string{"msk"}, Config: json.RawMessage(`{"outbounds":[
+		{"tag":"LAN","protocol":"vless","settings":{"address":"10.0.0.5","port":443}},
+		{"tag":"SOCKS","protocol":"socks","settings":{"servers":[{"address":"172.17.0.1","port":1080}]}}]}`)}}
+	if l := Build(in, NewRates(), t0).Links; len(l) != 0 {
+		t.Fatalf("private outbounds drew links: %+v", l)
+	}
+	in.Aliases = map[string]string{"10.0.0.5": "de"}
+	l := Build(in, NewRates(), t0).Links
+	if len(l) != 1 || l[0].To != "de" {
+		t.Fatalf("aliased private outbound: %+v", l)
+	}
+}
+
 func TestBuildDisabledBridgeSkipped(t *testing.T) {
 	in := testInput()
 	in.Profiles = append(in.Profiles, Profile{UUID: "p-off", Nodes: []string{"off"},

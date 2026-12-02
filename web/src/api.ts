@@ -212,10 +212,14 @@ export interface BridgeTag {
   tag: string; protocol: string; address: string; port?: number; network?: string; security?: string; balancers?: string[];
   /** bits per second; null while unknown. */
   up_bps: number | null; down_bps: number | null;
+  /** The rate is unknown because the panel's rounded counter is too coarse for it. */
+  coarse?: boolean;
 }
 export interface BridgeLink {
   id: string; from: string; to: string; to_kind: 'node' | 'external'; tags: BridgeTag[];
   up_bps: number | null; down_bps: number | null; active: boolean;
+  /** Some tags have no rate: the numbers are a lower bound. */
+  partial?: boolean;
   /** [unix seconds, bits per second], one a minute over the last hour; only on active links. */
   history?: [number, number][];
 }

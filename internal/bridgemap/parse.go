@@ -22,6 +22,10 @@ type Outbound struct {
 	Network   string   `json:"network,omitempty"`
 	Security  string   `json:"security,omitempty"`
 	Balancers []string `json:"balancers,omitempty"` // balancers whose selector takes this tag
+	// Private: the address is private or loopback (a local helper, or a
+	// node over a private network). Such an outbound is a link only when an
+	// alias names its node.
+	Private bool `json:"-"`
 }
 
 // proxyProtocols are the outbounds that carry traffic to another server.
@@ -55,18 +59,21 @@ type server struct {
 	Port    json.Number `json:"port"`
 }
 
+// rawSettings reads where an outbound connects. The flat address is raw:
+// WireGuard keeps a list of its own interface addresses there.
 type rawSettings struct {
-	server
-	Vnext   []server `json:"vnext"`
-	Servers []server `json:"servers"`
+	Address json.RawMessage `json:"address"`
+	Port    json.Number     `json:"port"`
+	Vnext   []server        `json:"vnext"`
+	Servers []server        `json:"servers"`
 	Peers   []struct {
 		Endpoint string `json:"endpoint"`
 	} `json:"peers"`
 }
 
-// Outbounds lists the proxy outbounds of a profile's config that lead to a
-// public address, in config order. Snippet references, local helpers (a
-// socks on 172.17.0.1) and outbounds that cannot be read are skipped.
+// Outbounds lists the proxy outbounds of a profile's config in config order.
+// Snippet references and outbounds that cannot be read are skipped; ones to
+// a private address (a local socks on 172.17.0.1) are marked Private.
 func Outbounds(config json.RawMessage) ([]Outbound, error) {
 	var c *rawConfig
 	if err := json.Unmarshal(config, &c); err != nil {
@@ -81,12 +88,13 @@ func Outbounds(config json.RawMessage) ([]Outbound, error) {
 		if json.Unmarshal(raw, &o) != nil || o.Tag == "" || !proxyProtocols[strings.ToLower(o.Protocol)] {
 			continue
 		}
-		host, port, ok := target(o.Settings)
-		if !ok || !publicHost(host) {
+		proto := strings.ToLower(o.Protocol)
+		host, port, ok := target(proto, o.Settings)
+		if !ok {
 			continue
 		}
-		ob := Outbound{Tag: o.Tag, Protocol: strings.ToLower(o.Protocol), Address: host, Port: port,
-			Network: o.StreamSettings.Network, Security: o.StreamSettings.Security}
+		ob := Outbound{Tag: o.Tag, Protocol: proto, Address: host, Port: port,
+			Network: o.StreamSettings.Network, Security: o.StreamSettings.Security, Private: !publicHost(host)}
 		for _, b := range c.Routing.Balancers {
 			for _, sel := range b.Selector {
 				if sel != "" && strings.HasPrefix(o.Tag, sel) { // Xray matches selectors by prefix
@@ -102,10 +110,14 @@ func Outbounds(config json.RawMessage) ([]Outbound, error) {
 
 // target is where an outbound connects: the flat settings.address (new
 // Xray), the first vnext or servers entry, or a WireGuard peer's endpoint.
-func target(settings json.RawMessage) (string, int, bool) {
+func target(proto string, settings json.RawMessage) (string, int, bool) {
 	var s rawSettings
 	if json.Unmarshal(settings, &s) != nil {
 		return "", 0, false
+	}
+	var flat string
+	if proto != "wireguard" {
+		_ = json.Unmarshal(s.Address, &flat) // a string, or nothing
 	}
 	pick := func(sv server) (string, int, bool) {
 		p, _ := strconv.Atoi(sv.Port.String())
@@ -113,8 +125,8 @@ func target(settings json.RawMessage) (string, int, bool) {
 		return h, p, h != ""
 	}
 	switch {
-	case s.Address != "":
-		return pick(s.server)
+	case flat != "":
+		return pick(server{Address: flat, Port: s.Port})
 	case len(s.Vnext) > 0:
 		return pick(s.Vnext[0])
 	case len(s.Servers) > 0:

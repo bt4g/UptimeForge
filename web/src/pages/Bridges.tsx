@@ -29,7 +29,9 @@ const L = {
     bridges: 'Мосты', bridges_sub: '{0} нод в {1} странах', links: 'Линки', links_sub: 'с трафиком: {0}',
     now: 'Через мосты сейчас', now_sub: '↑ {0} · ↓ {1}', reach: 'Страны выхода', reach_sub: 'включая внешние адреса: {0}',
     all: 'Все', active: 'С трафиком', search: 'Нода или страна',
-    standby: 'резерв', idle: 'нет трафика', unknown: 'нет данных', inside: 'внутри страны', external: 'внешний адрес',
+    standby: 'резерв', idle: 'нет трафика', unknown: 'нет данных', coarse: 'грубый счётчик',
+    coarse_hint: 'Счётчик в API панели округлён до 0,01 единицы (например, 0,01 TiB ≈ 11 ГБ) и за полчаса сдвигается меньше чем на два шага: скорость по нему не определить. Точные счётчики дают metrics_url в настройках карты.',
+    partial_hint: 'По части outbound’ов этого линка скорости нет: показана нижняя граница.', inside: 'внутри страны', external: 'внешний адрес',
     users: '{0} онлайн', offline: 'нет связи с панелью', balancer: 'в балансере {0}',
     legend_idle: 'без трафика', legend_low: 'до 10 Мбит/с', legend_mid: 'до 100 Мбит/с', legend_high: 'от 100 Мбит/с',
     hint_click: 'Колесо — масштаб, перетаскивание — сдвиг, клик — выделить',
@@ -48,7 +50,9 @@ const L = {
     bridges: 'Bridges', bridges_sub: '{0} nodes in {1} countries', links: 'Links', links_sub: 'with traffic: {0}',
     now: 'Through bridges now', now_sub: '↑ {0} · ↓ {1}', reach: 'Exit countries', reach_sub: 'outside addresses included: {0}',
     all: 'All', active: 'With traffic', search: 'Node or country',
-    standby: 'standby', idle: 'no traffic', unknown: 'no data', inside: 'same country', external: 'outside address',
+    standby: 'standby', idle: 'no traffic', unknown: 'no data', coarse: 'coarse counter',
+    coarse_hint: 'The panel API rounds this counter to 0.01 of its unit (0.01 TiB ≈ 11 GB) and it moved less than two steps in half an hour: no rate can be read from it. metrics_url in the map settings gives exact counters.',
+    partial_hint: 'Some outbounds of this link have no rate: this is a lower bound.', inside: 'same country', external: 'outside address',
     users: '{0} online', offline: 'not connected to the panel', balancer: 'in balancer {0}',
     legend_idle: 'no traffic', legend_low: 'under 10 Mbps', legend_mid: 'under 100 Mbps', legend_high: '100 Mbps and up',
     hint_click: 'Wheel to zoom, drag to pan, click to highlight',
@@ -65,6 +69,16 @@ function bps(v: number | null | undefined, lang: 'ru' | 'en'): string {
   if (v >= 1e6) return `${(v / 1e6).toFixed(v >= 100e6 ? 0 : 1)} ${u[2]}`;
   if (v >= 1e3) return `${(v / 1e3).toFixed(0)} ${u[1]}`;
   return `${v.toFixed(0)} ${u[0]}`;
+}
+
+/** regionName names a country; '' for anything that is not a two-letter code (Intl throws on those). */
+function regionName(names: Intl.DisplayNames, cc: string): string {
+  if (!/^[A-Z]{2}$/.test(cc)) return '';
+  try {
+    return names.of(cc) ?? cc;
+  } catch {
+    return cc;
+  }
 }
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
@@ -262,12 +276,16 @@ function LinkRow({ l, lang, t, selected, onSelect, primary }: {
         <Group gap={8} wrap="nowrap" style={{ flex: 'none' }}>
           {l.link.active && <Box visibleFrom="sm"><Spark points={l.link.history} color={primary} /></Box>}
           <Stack gap={0} align="flex-end" w={86}>
-            {total == null ? <Text size="xs" c="dimmed">{t('unknown')}</Text>
+            {total == null ? (
+              l.link.tags.some((x) => x.coarse)
+                ? <Tooltip label={t('coarse_hint')} multiline maw={320}><Text size="xs" c="dimmed" style={{ cursor: 'help', borderBottom: '1px dotted' }}>{t('coarse')}</Text></Tooltip>
+                : <Text size="xs" c="dimmed">{t('unknown')}</Text>
+            )
               : !l.link.active ? <Text size="xs" c="dimmed">{t('idle')}</Text>
                 : (
                   <>
-                    <Tooltip label={t('up')}><Group gap={2} wrap="nowrap"><IconArrowUp size={11} /><Text size="xs" ff="monospace">{bps(l.link.up_bps, lang)}</Text></Group></Tooltip>
-                    <Tooltip label={t('down')}><Group gap={2} wrap="nowrap"><IconArrowDown size={11} /><Text size="xs" ff="monospace">{bps(l.link.down_bps, lang)}</Text></Group></Tooltip>
+                    <Tooltip label={l.link.partial ? t('partial_hint') : t('up')}><Group gap={2} wrap="nowrap"><IconArrowUp size={11} /><Text size="xs" ff="monospace">{l.link.partial ? '≥ ' : ''}{bps(l.link.up_bps, lang)}</Text></Group></Tooltip>
+                    <Tooltip label={l.link.partial ? t('partial_hint') : t('down')}><Group gap={2} wrap="nowrap"><IconArrowDown size={11} /><Text size="xs" ff="monospace">{l.link.partial ? '≥ ' : ''}{bps(l.link.down_bps, lang)}</Text></Group></Tooltip>
                   </>
                 )}
           </Stack>
@@ -287,7 +305,7 @@ function place(cc: string, lang: 'ru' | 'en'): { at: [number, number]; city: str
   if (h) return { at: h.at, city: h.city[lang] };
   const c = CENTER[cc];
   if (!c) return null;
-  return { at: c, city: new Intl.DisplayNames([lang], { type: 'region' }).of(cc) ?? cc };
+  return { at: c, city: regionName(new Intl.DisplayNames([lang], { type: 'region' }), cc) || cc };
 }
 
 function buildModel(v: BridgeView, lang: 'ru' | 'en', filter: 'all' | 'active', search: string) {
@@ -295,7 +313,8 @@ function buildModel(v: BridgeView, lang: 'ru' | 'en', filter: 'all' | 'active', 
   const exts = new Map((v.externals ?? []).map((e) => [e.id, e]));
   const cc = (s?: string) => (s ?? '').toUpperCase();
   const needle = search.trim().toLowerCase();
-  const regionName = new Intl.DisplayNames([lang], { type: 'region' });
+  const names = new Intl.DisplayNames([lang], { type: 'region' });
+  const region = (code: string) => regionName(names, code);
   const matches = (...xs: string[]) => !needle || xs.some((x) => x && x.toLowerCase().includes(needle));
 
   const target = (l: BridgeLink): Target => {
@@ -330,7 +349,7 @@ function buildModel(v: BridgeView, lang: 'ru' | 'en', filter: 'all' | 'active', 
       if (tg.country && tg.country !== from) exitCountries.add(tg.country);
       if (tg.external) externalCount++;
       if (filter === 'active' && !l.active) continue;
-      if (!matches(n.name, tg.name, regionName.of(from) ?? '', regionName.of(tg.country || 'ZZ') ?? '', from, tg.country)) continue;
+      if (!matches(n.name, tg.name, region(from), region(tg.country), from, tg.country)) continue;
       const route = from && tg.country && from !== tg.country ? `${from}>${tg.country}` : null;
       if (route) {
         if (!routes.has(route)) routes.set(route, { from, to: tg.country, links: [] });
@@ -353,10 +372,10 @@ function buildModel(v: BridgeView, lang: 'ru' | 'en', filter: 'all' | 'active', 
   for (const [id, members] of siteNodes) {
     const p = place(id, lang);
     if (!p) continue;
-    const names = [...members].map((m) => nodes.get(m)?.name ?? exts.get(m)?.host ?? m);
+    const members2 = [...members].map((m) => nodes.get(m)?.name ?? exts.get(m)?.host ?? m);
     sites.push({
       id, at: p.at, label: `${flag(id)} ${p.city}`, bridge: bridgeSites.has(id), nodes: members.size,
-      hint: `<b>${flag(id)} ${esc(regionName.of(id) ?? id)}</b> · ${esc(p.city)}<br/>${names.map(esc).join('<br/>')}`,
+      hint: `<b>${flag(id)} ${esc(region(id) || id)}</b> · ${esc(p.city)}<br/>${members2.map(esc).join('<br/>')}`,
     });
   }
   const mapRoutes: MapRoute[] = [...routes.entries()].map(([id, r]) => {

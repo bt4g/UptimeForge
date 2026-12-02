@@ -34,7 +34,10 @@ func MatchFrom(self, addr string, resolved []string, nodes []Node, aliases map[s
 		return ""
 	}
 	for _, n := range nodes {
-		if n.UUID != self && host != "" && normHost(n.Address) == host {
+		if host != "" && normHost(n.Address) == host {
+			if n.UUID == self {
+				return "" // its own name: a local chain, not another node on a shared IP
+			}
 			return n.UUID
 		}
 	}

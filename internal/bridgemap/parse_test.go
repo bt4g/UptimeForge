@@ -22,7 +22,7 @@ const profile = `{
   {"tag": "GEMINI", "protocol": "socks", "settings": {"servers": [{"address": "172.17.0.1", "port": 1080}]}},
   {"tag": "LOCAL", "protocol": "http", "settings": {"servers": [{"address": "localhost", "port": 3128}]}},
   {"tag": "EGYPT", "protocol": "http", "settings": {"servers": [{"address": "45.150.49.166", "port": 1941, "users": [{"user": "u", "pass": "HTTPPASS"}]}]}},
-  {"tag": "WG", "protocol": "wireguard", "settings": {"secretKey": "WGKEY", "peers": [{"endpoint": "[2001:db8::1]:51820", "publicKey": "p"}]}}
+  {"tag": "WG", "protocol": "wireguard", "settings": {"secretKey": "WGKEY", "address": ["172.16.0.2/32", "2606:4700::2/128"], "peers": [{"endpoint": "[2001:db8::1]:51820", "publicKey": "p"}]}}
  ],
  "routing": {"balancers": [
    {"tag": "EU-FAILOVER", "selector": ["EU-"], "strategy": {"type": "leastLoad"}},
@@ -35,6 +35,17 @@ func TestOutbounds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	var public []Outbound
+	for _, o := range got {
+		if o.Private {
+			if o.Tag != "GEMINI" && o.Tag != "LOCAL" {
+				t.Errorf("%s marked private", o.Tag)
+			}
+			continue
+		}
+		public = append(public, o)
+	}
+	got = public
 	want := []Outbound{
 		{Tag: "EU-DE", Protocol: "vless", Address: "cdn.example.link", Port: 443, Network: "tcp", Security: "reality", Balancers: []string{"EU-FAILOVER"}},
 		{Tag: "EU-PL", Protocol: "vless", Address: "80.47.20.58", Port: 443, Network: "xhttp", Security: "reality", Balancers: []string{"EU-FAILOVER"}},

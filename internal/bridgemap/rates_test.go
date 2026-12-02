@@ -43,7 +43,7 @@ func TestRateQuantized(t *testing.T) {
 		lo, hi       float64 // accepted share of the true rate
 	}{
 		{"GiB counter, 1 MB/s: 5 min window holds", 101.43 * gib, 1e6, gib, 10, 0.9, 1.1},
-		{"TiB counter, 10 MB/s: window stretches to 30 min", 1.34 * tib, 10e6, tib, 40, 0.5, 1.5},
+		{"TiB counter, 20 MB/s: window stretches to 30 min", 1.34 * tib, 20e6, tib, 40, 0.7, 1.3},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			r := NewRates()
@@ -169,5 +169,75 @@ func TestHistoryOnePointAMinute(t *testing.T) {
 	b, _ := json.Marshal(h[:1])
 	if string(b) != fmt.Sprintf("[[%d,0]]", t0.Unix()) {
 		t.Fatalf("json %s", b)
+	}
+}
+
+// observeQ feeds a counter that grows at perSec bytes/s and is shown rounded
+// to q, every 30 s for the given minutes, and returns the last time.
+func observeQ(r *Rates, base, perSec, q float64, minutes int) time.Time {
+	var at time.Time
+	for i := 0; i <= minutes*2; i++ {
+		at = t0.Add(time.Duration(i) * 30 * time.Second)
+		v := base + perSec*at.Sub(t0).Seconds()
+		r.Observe(at, "n", "T", exact(0), Counter{Bytes: math.Round(v/q) * q, Quantum: q})
+	}
+	return at
+}
+
+// A "2.83 TiB" counter carrying 30 Mbit/s does not move a 0.01 TiB step in
+// half an hour: that is unknown, not "no traffic".
+func TestRateCoarseIsUnknownNotZero(t *testing.T) {
+	r := NewRates()
+	at := observeQ(r, 2.83*(1<<40), 30e6/8, (1<<40)/100.0, 40)
+	if got, ok := r.Rate(at, "n", "T"); ok || !got.Coarse {
+		t.Fatalf("rate %+v ok %v; want unknown and coarse", got, ok)
+	}
+}
+
+// A GiB counter at 1 Mbit/s moves 3.5 steps in 5 min: unknown until the
+// stretched window is whole, then close to the truth.
+func TestRateCoarseNeedsTheWholeWindow(t *testing.T) {
+	q := float64(1<<30) / 100
+	r := NewRates()
+	at := observeQ(r, 101.43*(1<<30), 1e6/8, q, 6)
+	if got, ok := r.Rate(at, "n", "T"); ok || !got.Coarse {
+		t.Fatalf("after 6 min: %+v %v; want unknown", got, ok)
+	}
+	r = NewRates()
+	at = observeQ(r, 101.43*(1<<30), 1e6/8, q, 35)
+	got, ok := r.Rate(at, "n", "T")
+	if !ok || got.Down < 0.8*1e6/8 || got.Down > 1.2*1e6/8 {
+		t.Fatalf("after 35 min: %+v %v; want about 125 kB/s", got, ok)
+	}
+}
+
+// A GiB counter that does not move for half an hour is idle: one step would
+// be under 100 kbit/s. Five minutes of it are not enough to say so.
+func TestRateCoarseIdle(t *testing.T) {
+	q := float64(1<<30) / 100
+	r := NewRates()
+	at := observeQ(r, 88.97*(1<<30), 0, q, 5)
+	if _, ok := r.Rate(at, "n", "T"); ok {
+		t.Fatal("5 min without a 0.01 GiB step already read as idle")
+	}
+	r = NewRates()
+	at = observeQ(r, 88.97*(1<<30), 0, q, 31)
+	if got, ok := r.Rate(at, "n", "T"); !ok || got.Down != 0 {
+		t.Fatalf("31 min without a step: %+v %v; want a known zero", got, ok)
+	}
+}
+
+func TestUseSourceStartsOver(t *testing.T) {
+	r := NewRates()
+	r.UseSource("metrics")
+	r.Observe(t0, "n", "T", exact(1e9), exact(0))
+	r.Observe(t0.Add(time.Minute), "n", "T", exact(1e9+6e6), exact(0))
+	r.UseSource("metrics")
+	if _, ok := r.Rate(t0.Add(time.Minute), "n", "T"); !ok {
+		t.Fatal("the same source dropped the counters")
+	}
+	r.UseSource("api")
+	if r.Len() != 0 {
+		t.Fatalf("%d counters kept across a source change", r.Len())
 	}
 }

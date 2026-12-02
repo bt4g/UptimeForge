@@ -99,8 +99,10 @@ func (a *App) refreshBridges(ctx context.Context, now time.Time) {
 	ctx, cancel := context.WithTimeout(ctx, bridgeTimeout)
 	defer cancel()
 
+	// The Remnawave poller's node list, while it is fresh: after a failed
+	// poll it is the last good one, and the map must not show old states.
 	var nodes []remnawave.Node
-	if p := a.nodes.Load(); p != nil {
+	if p, rv := a.nodes.Load(), a.Remnawave(); p != nil && rv.Error == "" && now.Sub(rv.Fetched) < 2*bridgeEvery {
 		nodes = *p
 	} else {
 		var err error
@@ -195,6 +197,7 @@ func (a *App) observeCounters(ctx context.Context, c *remnawave.Client, bm *hub.
 	if bm.MetricsURL != "" {
 		exact, err := fetchOutboundMetrics(ctx, bm.MetricsURL)
 		if err == nil {
+			rates.UseSource(SourceMetrics)
 			for k, v := range exact {
 				rates.Observe(now, k.Node, k.Tag, bridgemap.Counter{Bytes: v.Up, Quantum: 1}, bridgemap.Counter{Bytes: v.Down, Quantum: 1})
 			}
@@ -203,6 +206,7 @@ func (a *App) observeCounters(ctx context.Context, c *remnawave.Client, bm *hub.
 		}
 		metricsErr = fmt.Errorf("metrics_url: %w; using the panel API", err)
 	}
+	rates.UseSource(SourceAPI)
 	ms, err := c.NodesMetrics(ctx)
 	if err != nil {
 		return SourceAPI, errors.Join(metricsErr, fmt.Errorf("outbound counters: %w", err))
