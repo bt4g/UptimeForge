@@ -383,3 +383,19 @@ func TestSizeBytes(t *testing.T) {
 		}
 	}
 }
+
+func TestConfigProfiles(t *testing.T) {
+	c := newServer(t, map[string]string{"/api/config-profiles": `{"response":{"total":1,"configProfiles":[
+		{"uuid":"e10cb578-cdf3-4a02-947c-d5e3a26d7624","viewPosition":1,"name":"msk-bridge","tags":[],
+		 "config":{"outbounds":[{"tag":"EU-DE","protocol":"vless","settings":{"vnext":[{"address":"cdn.example","port":443}]}}]},
+		 "inbounds":[],"nodes":[{"uuid":"7a6c1d00-a7ff-4c8f-87fa-1a8cebf92094","name":"msk-bridge","countryCode":"RU"}],
+		 "createdAt":"2026-11-18T00:00:00.000Z","updatedAt":"2026-12-01T00:00:00.000Z"}]}}`})
+	ps, err := c.ConfigProfiles(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ps) != 1 || ps[0].Name != "msk-bridge" || len(ps[0].Nodes) != 1 || ps[0].Nodes[0].UUID != "7a6c1d00-a7ff-4c8f-87fa-1a8cebf92094" ||
+		!strings.Contains(string(ps[0].Config), "cdn.example") {
+		t.Errorf("profiles: %+v", ps)
+	}
+}

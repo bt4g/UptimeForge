@@ -55,6 +55,7 @@ const (
 	minSpan    = time.Minute      // no rate from less than this
 	minQuanta  = 5                // a change under this many steps is too coarse for the usual window
 	historyLen = time.Hour
+	staleAfter = 90 * time.Second // three missed 30 s polls
 )
 
 type sample struct {
@@ -117,7 +118,7 @@ func (r *Rates) Rate(at time.Time, node, tag string) (Rate, bool) {
 		return Rate{}, false
 	}
 	last := s[len(s)-1]
-	if at.Sub(last.t) > 3*time.Minute { // the counter stopped coming: no claim about now
+	if at.Sub(last.t) > staleAfter { // the counter stopped coming: no claim about now
 		return Rate{}, false
 	}
 	pick := func(span time.Duration) (sample, bool) {

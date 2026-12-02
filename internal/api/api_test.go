@@ -234,6 +234,10 @@ func TestAPIFlow(t *testing.T) {
 	if code := v.do("DELETE", "/api/v1/checks/web", nil, nil); code != 403 {
 		t.Fatalf("viewer delete: %d", code)
 	}
+	var br map[string]any
+	if code := v.do("GET", "/api/v1/bridges", nil, &br); code != 200 || br["enabled"] != false || br["links"] != nil {
+		t.Fatalf("viewer bridge map while off: %d %v", code, br)
+	}
 
 	// Public status page shows names and status only.
 	c.do("PUT", "/api/v1/status-pages/main", map[string]any{"title": "Example VPN", "groups": []map[string]any{{"name": "Сайт", "checks": []string{"web"}}}}, nil)

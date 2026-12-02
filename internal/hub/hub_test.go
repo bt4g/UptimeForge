@@ -6242,3 +6242,25 @@ func TestStatusRelayConfig(t *testing.T) {
 		t.Fatal("the clone shares pages")
 	}
 }
+
+// remnawave.bridges: the metrics URL must be http(s) with a host, and alias
+// keys are host names compared without case or a trailing dot.
+func TestRemnawaveBridgesValidation(t *testing.T) {
+	base := func(b *BridgeMap) *Config {
+		return &Config{DataDir: t.TempDir(), Probes: []ProbeConfig{{ID: "hub", Local: true}}, Remnawave: &Remnawave{URL: "https://panel", Token: "x", Bridges: b}}
+	}
+	c := base(&BridgeMap{Enabled: true, Nodes: []string{" a ", "", "a", "b"}, Aliases: map[string]string{"Host.Example.": "n1", " ": "x"},
+		MetricsURL: " https://u:p@panel.example:3001/metrics "})
+	if err := c.normalize(); err != nil {
+		t.Fatal(err)
+	}
+	b := c.Remnawave.Bridges
+	if strings.Join(b.Nodes, ",") != "a,b" || len(b.Aliases) != 1 || b.Aliases["host.example"] != "n1" || b.MetricsURL != "https://u:p@panel.example:3001/metrics" {
+		t.Fatalf("normalized %+v", b)
+	}
+	for _, bad := range []string{"ftp://panel/metrics", "panel:3001/metrics", "https:///metrics"} {
+		if err := base(&BridgeMap{MetricsURL: bad}).normalize(); err == nil || !strings.Contains(err.Error(), "remnawave.bridges.metrics_url") {
+			t.Errorf("%q: %v", bad, err)
+		}
+	}
+}

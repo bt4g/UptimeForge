@@ -252,6 +252,11 @@ func (a *App) Settings() Settings {
 		r := *cfg.Remnawave
 		r.Token = mask(r.Token)
 		r.Headers = maskAll(r.Headers)
+		if r.Bridges != nil {
+			b := *r.Bridges
+			b.MetricsURL = maskLogin(b.MetricsURL)
+			r.Bridges = &b
+		}
 		cfg.Remnawave = &r
 	}
 	if cfg.Webhook != nil {
@@ -405,6 +410,16 @@ func keepSettingsSecrets(in *hub.Config, old hub.Config) error {
 		if err := keepHeaders("remnawave", r.Headers, o.Headers, same); err != nil {
 			return err
 		}
+		if b := r.Bridges; b != nil {
+			// The mask keeps the host: a login shown masked comes back only
+			// to the URL it was saved with.
+			if o.Bridges != nil {
+				b.MetricsURL = unmask(b.MetricsURL, o.Bridges.MetricsURL, maskLogin)
+			}
+			if strings.Contains(b.MetricsURL, masked) {
+				return invalid(errors.New("bridge map metrics URL login is hidden and the address changed: enter it again"))
+			}
+		}
 	}
 	if w := in.Webhook; w != nil {
 		var o hub.Webhook
@@ -493,6 +508,9 @@ func (a *App) SaveSettings(ctx context.Context, in hub.Config) error {
 	}
 	if after, _ := json.Marshal(a.Hub.Config().StatusRelay); string(after) != string(before) {
 		a.wakeStatusRelay()
+	}
+	if a.Hub.Config().Remnawave.BridgesOn() {
+		a.kickBridges()
 	}
 	return nil
 }

@@ -55,21 +55,23 @@ type App struct {
 		probes, checks, sections map[string]bool
 	}
 
-	mu        sync.Mutex
-	ctx       context.Context
-	settings  hub.Config // database part: everything except probes and checks
-	notifyKey string
-	stopNotif context.CancelFunc
-	tg        *notify.Telegram
-	wh        *notify.Webhook
-	rec       *recorder
-	rw        remnawaveState
-	abuse     abuseRun
-	trials    trialsRun
-	nodes     nodeSnapshot
-	addrs     nodeAddrs // what the nodes' host names resolve to
-	geo       geoDB
-	geoNeed   chan struct{} // wakes keepGeo: something wants a lookup
+	mu          sync.Mutex
+	ctx         context.Context
+	settings    hub.Config // database part: everything except probes and checks
+	notifyKey   string
+	stopNotif   context.CancelFunc
+	tg          *notify.Telegram
+	wh          *notify.Webhook
+	rec         *recorder
+	rw          remnawaveState
+	abuse       abuseRun
+	trials      trialsRun
+	nodes       nodeSnapshot
+	addrs       nodeAddrs // what the nodes' host names resolve to
+	geo         geoDB
+	geoNeed     chan struct{} // wakes keepGeo: something wants a lookup
+	br          bridgeState
+	bridgesKick chan struct{} // redraws the bridge map now (settings changed)
 
 	apiTokens apiTokenState
 	relay     relayRun // the status relay pusher
@@ -95,7 +97,7 @@ func New(opt Options, log *slog.Logger) (*App, error) {
 		return nil, err
 	}
 	a := &App{Opt: opt, Log: log, Store: st, rec: newRecorder(), geo: &geoip.DB{Dir: filepath.Join(opt.DataDir, "geoip"), LookupOnly: true},
-		geoNeed: make(chan struct{}, 1)}
+		geoNeed: make(chan struct{}, 1), bridgesKick: make(chan struct{}, 1)}
 	a.relay.wake = make(chan struct{}, 1)
 	a.managed.probes, a.managed.checks, a.managed.sections = map[string]bool{}, map[string]bool{}, map[string]bool{}
 
@@ -343,7 +345,7 @@ func (a *App) Run(ctx context.Context) error {
 	a.mu.Unlock()
 
 	var wg sync.WaitGroup
-	wg.Add(7)
+	wg.Add(8)
 	go func() { defer wg.Done(); a.rec.run(ctx, a.Store, a.Log) }()
 	go func() { defer wg.Done(); a.keepGeo(ctx, sleepCtx) }()
 	go func() { defer wg.Done(); a.pollRemnawave(ctx) }()
@@ -351,6 +353,7 @@ func (a *App) Run(ctx context.Context) error {
 	go func() { defer wg.Done(); a.pollTrials(ctx) }()
 	go func() { defer wg.Done(); a.reportLoop(ctx) }()
 	go func() { defer wg.Done(); a.pollStatusRelay(ctx) }()
+	go func() { defer wg.Done(); a.pollBridges(ctx) }()
 	err := a.Hub.Run(ctx)
 	wg.Wait()
 	a.Store.Close()

@@ -217,3 +217,33 @@ func TestWebhookSecretMaskedAndKept(t *testing.T) {
 		t.Fatal("a masked secret must not follow the webhook to a new address")
 	}
 }
+
+// The bridge map's metrics URL shows its host but not its login; saving the
+// form as shown keeps the login, and a masked login is not sent to a new host.
+func TestBridgeMetricsLoginMasked(t *testing.T) {
+	a, ctx := secretsApp(t)
+	cfg := a.Hub.Config()
+	set := *cfg
+	rw := *set.Remnawave
+	rw.Bridges = &hub.BridgeMap{Enabled: true, MetricsURL: "http://muser:mpass@panel.example.com:3001/metrics"}
+	set.Remnawave = &rw
+	if err := a.SaveSettings(ctx, set); err != nil {
+		t.Fatal(err)
+	}
+	shown := a.Settings().Config
+	if u := shown.Remnawave.Bridges.MetricsURL; strings.Contains(u, "mpass") || strings.Contains(u, "muser") || !strings.Contains(u, "panel.example.com:3001") {
+		t.Fatalf("shown metrics url %q", u)
+	}
+	if err := a.SaveSettings(ctx, shown); err != nil {
+		t.Fatal(err)
+	}
+	if got := a.Hub.Config().Remnawave.Bridges.MetricsURL; got != "http://muser:mpass@panel.example.com:3001/metrics" {
+		t.Fatalf("login lost: %q", got)
+	}
+	shown = a.Settings().Config
+	shown.Remnawave.Bridges.MetricsURL = strings.Replace(shown.Remnawave.Bridges.MetricsURL, "panel.example.com", "evil.example.com", 1)
+	_ = a.SaveSettings(ctx, shown)
+	if got := a.Hub.Config().Remnawave.Bridges.MetricsURL; strings.Contains(got, "evil") && strings.Contains(got, "mpass") {
+		t.Fatalf("the saved login went to a new host: %q", got)
+	}
+}

@@ -39,6 +39,26 @@ type addrEntry struct {
 // resolve adds to each node the addresses its host name resolves to, looked
 // up in parallel and cached: a failed lookup keeps the last known ones.
 func (c *nodeAddrs) resolve(ctx context.Context, nodes []remnawave.Node) {
+	hosts := make([]string, 0, len(nodes))
+	for _, n := range nodes {
+		hosts = append(hosts, n.Address)
+	}
+	c.refresh(ctx, hosts)
+
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for i, n := range nodes {
+		for _, ip := range c.m[n.Address].ips {
+			if !slices.ContainsFunc(n.IPs, func(x remnawave.NodeIP) bool { return x.IP == ip }) {
+				nodes[i].IPs = append(nodes[i].IPs, remnawave.NodeIP{IP: ip, Status: resolvedIP})
+			}
+		}
+	}
+}
+
+// refresh looks up, in parallel, the host names among hosts that are not
+// cached or whose entry is older than addrTTL.
+func (c *nodeAddrs) refresh(ctx context.Context, hosts []string) {
 	c.mu.Lock()
 	if c.m == nil {
 		c.m = map[string]addrEntry{}
@@ -48,8 +68,7 @@ func (c *nodeAddrs) resolve(ctx context.Context, nodes []remnawave.Node) {
 		lookup = net.DefaultResolver.LookupHost
 	}
 	var stale []string
-	for _, n := range nodes {
-		h := n.Address
+	for _, h := range hosts {
 		if h == "" || isAddr(h) || slices.Contains(stale, h) {
 			continue
 		}
@@ -79,16 +98,13 @@ func (c *nodeAddrs) resolve(ctx context.Context, nodes []remnawave.Node) {
 		}()
 	}
 	wg.Wait()
+}
 
+// cached is what a host name resolved to last (nil when never).
+func (c *nodeAddrs) cached(host string) []string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	for i, n := range nodes {
-		for _, ip := range c.m[n.Address].ips {
-			if !slices.ContainsFunc(n.IPs, func(x remnawave.NodeIP) bool { return x.IP == ip }) {
-				nodes[i].IPs = append(nodes[i].IPs, remnawave.NodeIP{IP: ip, Status: resolvedIP})
-			}
-		}
-	}
+	return slices.Clone(c.m[host].ips)
 }
 
 func isAddr(s string) bool {

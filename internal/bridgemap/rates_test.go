@@ -142,3 +142,15 @@ func TestCounterOf(t *testing.T) {
 		t.Error("CounterOf(lots): want an error")
 	}
 }
+
+func TestRateStale(t *testing.T) {
+	r := NewRates()
+	r.Observe(t0, "n", "T", exact(0), exact(0))
+	r.Observe(t0.Add(time.Minute), "n", "T", exact(6e6), exact(0))
+	if _, ok := r.Rate(t0.Add(time.Minute+30*time.Second), "n", "T"); !ok {
+		t.Fatal("one missed poll made the rate unknown")
+	}
+	if got, ok := r.Rate(t0.Add(4*time.Minute), "n", "T"); ok {
+		t.Fatalf("a counter silent for 3 min still has a rate %+v", got)
+	}
+}

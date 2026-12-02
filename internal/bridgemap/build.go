@@ -22,12 +22,32 @@ type NodeInfo struct {
 	Bridge   bool     `json:"bridge"`
 }
 
-// Profile is a config profile and the nodes running it.
+// Profile is a config profile and the nodes running it. Config is read
+// when Outbounds is nil; NewProfile keeps only the outbounds, so the keys
+// and user ids of a config need not stay in memory.
 type Profile struct {
-	UUID   string
-	Name   string
-	Config json.RawMessage
-	Nodes  []string
+	UUID      string
+	Name      string
+	Config    json.RawMessage
+	Outbounds []Outbound
+	Err       error
+	Nodes     []string
+}
+
+// NewProfile reads the outbounds of a config and drops the rest of it.
+func NewProfile(uuid, name string, config json.RawMessage, nodes []string) Profile {
+	obs, err := Outbounds(config)
+	if obs == nil {
+		obs = []Outbound{}
+	}
+	return Profile{UUID: uuid, Name: name, Outbounds: obs, Err: err, Nodes: nodes}
+}
+
+func (p Profile) outbounds() ([]Outbound, error) {
+	if p.Err != nil || p.Outbounds != nil {
+		return p.Outbounds, p.Err
+	}
+	return Outbounds(p.Config)
 }
 
 // Input is everything Build needs. Resolve answers from a cache (no lookups
@@ -107,7 +127,7 @@ func Build(in Input, rates *Rates, at time.Time) Map {
 	all := map[string][]Link{}
 	exts := map[string]External{}
 	for _, p := range in.Profiles {
-		obs, err := Outbounds(p.Config)
+		obs, err := p.outbounds()
 		if err != nil {
 			m.Errors = append(m.Errors, fmt.Sprintf("profile %q: %v", p.Name, err))
 			continue
