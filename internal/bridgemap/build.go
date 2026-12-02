@@ -191,7 +191,9 @@ func Build(in Input, rates *Rates, at time.Time) Map {
 			if l.Up != nil {
 				rates.Record(at, l.ID, *l.Up+*l.Down)
 			}
-			l.History = rates.History(l.ID)
+			if l.Active {
+				l.History = rates.History(l.ID) // an idle link's history is zeros
+			}
 			if l.ToKind == "external" {
 				usedExt[l.To] = true
 			}

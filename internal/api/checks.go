@@ -186,6 +186,7 @@ func (s *Server) meta(w http.ResponseWriter, r *http.Request) {
 		"check_catalog": checks.Catalog(),
 		"host_rules":    hub.DefaultHostRules(),
 		"user":          userFrom(r.Context()),
+		"bridges":       cfg.Remnawave.BridgesOn(),
 	})
 }
 

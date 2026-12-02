@@ -10,6 +10,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -105,7 +106,8 @@ func main() {
 		Telegram: &hub.Telegram{Token: "1:demo", ChatID: -1001, APIURL: tg.URL},
 		Remnawave: &hub.Remnawave{URL: rw.URL, Token: "demo", Abuse: &abuse.Rule{ // short holds so the demo shows results within minutes
 			Notify: &abuse.Threshold{Hold: checks.Duration(5 * time.Minute)}, Ban: &abuse.Threshold{Hold: checks.Duration(10 * time.Minute)}},
-			Trials: &trials.Rule{Interval: checks.Duration(2 * time.Minute)}},
+			Trials:  &trials.Rule{Interval: checks.Duration(2 * time.Minute)},
+			Bridges: &hub.BridgeMap{Enabled: true, Nodes: []string{demoUUID(4), demoUUID(5), demoUUID(0)}}},
 		Baseline: []checks.Spec{{Type: "tcp", TCP: &checks.TCPParams{Address: tcpOK}}},
 	}))
 
@@ -432,6 +434,84 @@ func fakeTelegram(log *slog.Logger) http.Handler {
 	})
 }
 
+func demoUUID(i int) string { return fmt.Sprintf("00000000-0000-4000-8000-%012d", i+1) }
+
+// demoBridges are the config profiles and outbound counters of the bridge
+// map: a Moscow and a Saint Petersburg relay forwarding abroad, and Almaty
+// sending Russian sites back through Moscow. The counters grow at a rate
+// that swings slowly, so the map moves.
+func demoBridges(start time.Time) (string, func() string) {
+	type ob struct {
+		tag, proto, host string
+		port             int
+		rate             float64 // bytes per second, both ways
+	}
+	type prof struct {
+		name      string
+		node      int
+		balancers map[string][]string
+		obs       []ob
+	}
+	ps := []prof{
+		{"ru-relay", 4, map[string][]string{"EU-FAILOVER": {"EU-"}}, []ob{
+			{"EU-DE", "vless", "de1.example.com", 443, 9.5e6}, {"EU-DE2", "vless", "de2.example.com", 443, 2.6e6},
+			{"EU-NL", "vless", "nl1.example.com", 443, 6.2e6}, {"EU-FI", "vless", "fi1.example.com", 443, 3.9e6},
+			{"EU-PL", "vless", "pl1.example.com", 443, 1.1e6}, {"EU-EE", "vless", "ee1.example.com", 443, 0},
+			{"TR-HY2", "hysteria", "tr1.example.com", 444, 0.65e6}, {"US", "vless", "us1.example.com", 443, 0.16e6},
+			{"CY", "vless", "cy1.example.com", 443, 0}, {"SG-CDN", "vless", "exit.cdn-demo.net", 443, 0.05e6},
+		}},
+		{"spb-relay", 5, map[string][]string{"EU-FAILOVER": {"EU-"}}, []ob{
+			{"EU-FI", "vless", "fi1.example.com", 8443, 3.1e6}, {"EU-EE", "vless", "ee1.example.com", 443, 1.4e6},
+			{"EU-DE", "vless", "de3.example.com", 443, 2.2e6}, {"GE", "vless", "ge1.example.com", 443, 0.42e6},
+			{"RU", "vless", "ru1.example.com", 6443, 0.8e6},
+		}},
+		{"kz", 0, map[string][]string{"RU-FAILOVER": {"RU", "RU-HY2"}}, []ob{
+			{"RU", "vless", "ru1.example.com", 6443, 1.3e6}, {"RU-HY2", "hysteria", "ru1.example.com", 444, 0},
+		}},
+	}
+	var list []map[string]any
+	for _, p := range ps {
+		var outbounds []map[string]any
+		for _, o := range p.obs {
+			outbounds = append(outbounds, map[string]any{"tag": o.tag, "protocol": o.proto,
+				"settings":       map[string]any{"vnext": []any{map[string]any{"address": o.host, "port": o.port, "users": []any{map[string]any{"id": "demo-bridge-user"}}}}},
+				"streamSettings": map[string]any{"network": "tcp", "security": "reality"}})
+		}
+		outbounds = append(outbounds, map[string]any{"tag": "DIRECT", "protocol": "freedom"})
+		var bals []map[string]any
+		for tag, sel := range p.balancers {
+			bals = append(bals, map[string]any{"tag": tag, "selector": sel})
+		}
+		list = append(list, map[string]any{"uuid": fmt.Sprintf("10000000-0000-4000-8000-%012d", p.node+1), "name": p.name,
+			"config": map[string]any{"outbounds": outbounds, "routing": map[string]any{"balancers": bals}},
+			"nodes":  []any{map[string]any{"uuid": demoUUID(p.node), "name": p.name, "countryCode": "RU"}}})
+	}
+	b, _ := json.Marshal(map[string]any{"response": map[string]any{"total": len(list), "configProfiles": list}})
+	counters := func() string {
+		t := time.Since(start).Seconds() + 3*86400
+		var nodes []string
+		for _, p := range ps {
+			var stats []string
+			for i, o := range p.obs {
+				// ∫ rate·(1 + 0.35·sin(t/240 + i)) dt
+				v := o.rate * (t + 0.35*240*(math.Cos(float64(i))-math.Cos(t/240+float64(i))))
+				up, down := v/13, v*12/13
+				val := func(x float64) string {
+					if p.node == 0 { // Almaty's panel answer is rounded, like a real one
+						return fmt.Sprintf("%.2f GiB", x/(1<<30))
+					}
+					return strconv.FormatFloat(math.Floor(x), 'f', 0, 64)
+				}
+				stats = append(stats, fmt.Sprintf(`{"tag":%q,"upload":%q,"download":%q}`, o.tag, val(up), val(down)))
+			}
+			nodes = append(nodes, fmt.Sprintf(`{"nodeUuid":%q,"nodeName":%q,"countryEmoji":"","providerName":"demo","usersOnline":100,"inboundsStats":[],"outboundsStats":[%s]}`,
+				demoUUID(p.node), p.name, strings.Join(stats, ",")))
+		}
+		return fmt.Sprintf(`{"response":{"nodes":[%s]}}`, strings.Join(nodes, ","))
+	}
+	return string(b), counters
+}
+
 func fakeRemnawave() http.Handler {
 	type node struct {
 		name, cc, addr string
@@ -444,8 +524,12 @@ func fakeRemnawave() http.Handler {
 		{"de-frankfurt-1", "DE", "de1.example.com", 37, 0.27e9, true}, {"de-frankfurt-2", "DE", "de2.example.com", 288, 0.39e9, true},
 		{"ru-moscow-relay", "RU", "ru1.example.com", 181, 0.09e9, true}, {"ru-spb-relay", "RU", "ru2.example.com", 154, 0.15e9, true},
 		{"de-berlin-1", "DE", "de3.example.com", 403, 0.64e9, true}, {"cy-limassol-1", "CY", "cy1.example.com", 0, 0, false},
+		{"nl-amsterdam-1", "NL", "nl1.example.com", 322, 0.81e9, true}, {"fi-helsinki-1", "FI", "fi1.example.com", 145, 0.33e9, true},
+		{"pl-warsaw-1", "PL", "pl1.example.com", 97, 0.21e9, true}, {"tr-istanbul-1", "TR", "tr1.example.com", 58, 0.12e9, true},
+		{"us-newyork-1", "US", "us1.example.com", 76, 0.18e9, true}, {"ge-tbilisi-1", "GE", "ge1.example.com", 64, 0.1e9, true},
 	}
 	start := time.Now()
+	profiles, counters := demoBridges(start)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch strings.TrimSuffix(r.URL.Path, "/") {
@@ -473,6 +557,10 @@ func fakeRemnawave() http.Handler {
 					i+1, i+1, n.name, n.addr, n.connected, status, int64(n.rx*86400*12), i+1, n.cc, n.name, 86400*(5+i*4), n.rx/8, n.rx/8*1.04, 86400*(3+i), n.users))
 			}
 			fmt.Fprintf(w, `{"response":[%s]}`, strings.Join(parts, ","))
+		case "/api/config-profiles":
+			io.WriteString(w, profiles)
+		case "/api/system/nodes/metrics":
+			io.WriteString(w, counters())
 		case "/api/system/stats":
 			io.WriteString(w, `{"response":{"cpu":{"cores":8},"memory":{"total":8323002368,"free":3600000000,"used":4723002368},"uptime":3456789,
 "timestamp":1792744800123,"users":{"statusCounts":{"ACTIVE":1000,"DISABLED":50,"LIMITED":20,"EXPIRED":130},"totalUsers":1200},

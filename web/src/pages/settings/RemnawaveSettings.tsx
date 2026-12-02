@@ -9,6 +9,7 @@ import { confirmThen } from '../../components/guards';
 import { PageHeader } from '../../components/Misc';
 import { compactDuration, KeyValueEditor, MASK, SaveBar, SettingsCard, useSettingsDraft } from '../../components/SettingsKit';
 import { Dot } from '../../components/Status';
+import { BridgeMapCard } from './BridgeMapCard';
 import { ago, num } from '../../format';
 import { useCommon, useLang, useT } from '../../i18n';
 import { status } from '../../theme';
@@ -433,6 +434,11 @@ export default function RemnawaveSettings() {
             );
           })()}
         </SettingsCard>
+
+        {rw && (
+          <BridgeMapCard value={rw.bridges} nodes={rwState?.nodes ?? []} managed={!!m}
+            onChange={(fn) => setRw((r) => { const b = { enabled: false, ...(r.bridges ?? {}) }; fn(b); r.bridges = b; })} />
+        )}
 
         <SettingsCard icon={IconRefresh} title={t('sync')} description={t('sync_desc')} managed={m}>
           {!rw ? <Text size="sm" c="dimmed">{t('need_rw')}</Text> : (

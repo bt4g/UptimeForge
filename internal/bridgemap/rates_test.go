@@ -1,6 +1,8 @@
 package bridgemap
 
 import (
+	"encoding/json"
+	"fmt"
 	"math"
 	"testing"
 	"time"
@@ -152,5 +154,20 @@ func TestRateStale(t *testing.T) {
 	}
 	if got, ok := r.Rate(t0.Add(4*time.Minute), "n", "T"); ok {
 		t.Fatalf("a counter silent for 3 min still has a rate %+v", got)
+	}
+}
+
+func TestHistoryOnePointAMinute(t *testing.T) {
+	r := NewRates()
+	for i := range 20 { // 10 minutes of 30 s polls
+		r.Record(t0.Add(time.Duration(i)*30*time.Second), "l", float64(i))
+	}
+	h := r.History("l")
+	if len(h) < 10 || len(h) > 11 || h[len(h)-1].V != 19 {
+		t.Fatalf("%d points, last %v; want one a minute and the latest value", len(h), h[len(h)-1])
+	}
+	b, _ := json.Marshal(h[:1])
+	if string(b) != fmt.Sprintf("[[%d,0]]", t0.Unix()) {
+		t.Fatalf("json %s", b)
 	}
 }

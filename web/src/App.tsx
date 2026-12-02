@@ -16,6 +16,7 @@ const Tools = lazy(() => import('./pages/Tools'));
 const Checkers = lazy(() => import('./pages/Checkers'));
 const Remnawave = lazy(() => import('./pages/Remnawave'));
 const Abuse = lazy(() => import('./pages/Abuse'));
+const Bridges = lazy(() => import('./pages/Bridges'));
 const Notifications = lazy(() => import('./pages/settings/Notifications'));
 const Templates = lazy(() => import('./pages/settings/Templates'));
 const Telegram = lazy(() => import('./pages/settings/Telegram'));
@@ -76,6 +77,7 @@ export function App() {
               <Route path="/tools" element={<Tools />} />
               <Route path="/remnawave" element={<Remnawave />} />
               <Route path="/abuse" element={<Abuse />} />
+              <Route path="/bridges" element={<Bridges />} />
               <Route path="/settings/telegram" element={<Telegram />} />
               <Route path="/settings/remnawave" element={<RemnawaveSettings />} />
               <Route path="/settings/notifications" element={<Notifications />} />

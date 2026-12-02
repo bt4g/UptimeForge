@@ -3,6 +3,7 @@ package bridgemap
 import (
 	"math"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -43,19 +44,25 @@ type Rate struct {
 	Down float64 `json:"down"`
 }
 
-// Point is one value of a link's history.
+// Point is one value of a link's history. It goes out as [unix seconds,
+// value rounded to a whole number]: a map can carry a hundred links.
 type Point struct {
-	T time.Time `json:"t"`
-	V float64   `json:"v"`
+	T time.Time
+	V float64
+}
+
+func (p Point) MarshalJSON() ([]byte, error) {
+	return []byte("[" + strconv.FormatInt(p.T.Unix(), 10) + "," + strconv.FormatFloat(math.Round(p.V), 'f', -1, 64) + "]"), nil
 }
 
 const (
-	window     = 5 * time.Minute  // the usual span of a rate
-	maxWindow  = 30 * time.Minute // how far a coarse counter may stretch it
-	minSpan    = time.Minute      // no rate from less than this
-	minQuanta  = 5                // a change under this many steps is too coarse for the usual window
-	historyLen = time.Hour
-	staleAfter = 90 * time.Second // three missed 30 s polls
+	window      = 5 * time.Minute  // the usual span of a rate
+	maxWindow   = 30 * time.Minute // how far a coarse counter may stretch it
+	minSpan     = time.Minute      // no rate from less than this
+	minQuanta   = 5                // a change under this many steps is too coarse for the usual window
+	historyLen  = time.Hour
+	historyStep = 55 * time.Second
+	staleAfter  = 90 * time.Second // three missed 30 s polls
 )
 
 type sample struct {
@@ -168,11 +175,17 @@ func (r *Rates) Len() int {
 	return len(r.series)
 }
 
-// Record adds a point to a link's history, which keeps the last hour.
+// Record adds a point to a link's history, which keeps the last hour at one
+// point a minute: a point less than historyStep after the last replaces it.
 func (r *Rates) Record(at time.Time, link string, v float64) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	h := append(r.history[link], Point{at, v})
+	h := r.history[link]
+	if n := len(h); n >= 2 && h[n-1].T.Sub(h[n-2].T) < historyStep {
+		h[n-1] = Point{at, v}
+	} else {
+		h = append(h, Point{at, v})
+	}
 	cut := 0
 	for cut < len(h) && at.Sub(h[cut].T) > historyLen {
 		cut++
