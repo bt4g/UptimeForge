@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { api } from './api';
+import type { BridgeMapPrefs } from './components/bridges/prefs';
 
 /** Prefs are a user's view settings, kept on the hub so every device shows the same. */
 export interface Prefs {
@@ -15,6 +16,7 @@ export interface Prefs {
   bar?: BarStyle; // how usage bars are drawn in the systems table
   chart?: ChartStyle; // how time series are drawn; unset is zabbix
   checks?: { groupBy?: 'group' | 'type' | 'status' | 'country' | 'tag'; collapsed?: string[]; view?: 'list' | 'tiles' };
+  bridges?: Partial<BridgeMapPrefs>; // how the bridge map is drawn
 }
 
 /**

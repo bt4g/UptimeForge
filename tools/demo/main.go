@@ -457,7 +457,8 @@ func demoBridges(start time.Time) (string, func() string) {
 			{"EU-DE", "vless", "de1.example.com", 443, 9.5e6}, {"EU-DE2", "vless", "de2.example.com", 443, 2.6e6},
 			{"EU-NL", "vless", "nl1.example.com", 443, 6.2e6}, {"EU-FI", "vless", "fi1.example.com", 443, 3.9e6},
 			{"EU-PL", "vless", "pl1.example.com", 443, 1.1e6}, {"EU-EE", "vless", "ee1.example.com", 443, 0},
-			{"TR-HY2", "hysteria", "tr1.example.com", 444, 0.65e6}, {"US", "vless", "us1.example.com", 443, 0.16e6},
+			{"TR-HY2", "hysteria", "tr1.example.com", 444, 0.65e6}, {"EU-TR", "vless", "tr1.example.com", 443, 1.9e6},
+			{"US", "vless", "us1.example.com", 443, 0.16e6},
 			{"CY", "vless", "cy1.example.com", 443, 0}, {"SG-CDN", "vless", "exit.cdn-demo.net", 443, 0.05e6},
 		}},
 		{"spb-relay", 5, map[string][]string{"EU-FAILOVER": {"EU-"}}, []ob{
@@ -466,7 +467,7 @@ func demoBridges(start time.Time) (string, func() string) {
 			{"RU", "vless", "ru1.example.com", 6443, 0.8e6},
 		}},
 		{"kz", 0, map[string][]string{"RU-FAILOVER": {"RU", "RU-HY2"}}, []ob{
-			{"RU", "vless", "ru1.example.com", 6443, 1.3e6}, {"RU-HY2", "hysteria", "ru1.example.com", 444, 0},
+			{"RU", "vless", "ru1.example.com", 6443, 1.3e6}, {"RU-HY2", "hysteria", "ru1.example.com", 444, 0.35e6},
 		}},
 	}
 	var list []map[string]any

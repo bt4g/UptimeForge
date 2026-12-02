@@ -18,6 +18,7 @@ export interface MapSite {
   label: string; // flag + city
   bridge: boolean;
   nodes: number;
+  dim: boolean; // a node with no link, shown for context
   hint: string; // tooltip body, HTML
 }
 
@@ -26,9 +27,18 @@ export interface MapRoute {
   id: string; // from site > to site
   from: string;
   to: string;
-  bps: number | null; // up + down, bits per second
+  bps: number | null; // by the chosen metric, bits per second
   active: boolean;
+  color: string;
+  curveness: number; // lines between the same two points fan out
   hint: string; // tooltip body, HTML
+}
+
+export interface MapLook {
+  labels: 'all' | 'bridges' | 'none';
+  animate: boolean;
+  speed: 'calm' | 'normal' | 'fast';
+  trail: 'white' | 'line'; // the moving dot: white on accent lines, the line's own colour otherwise
 }
 
 export interface MapColors {
@@ -54,7 +64,7 @@ const width = (bps: number) => Math.min(7, 1.4 + 1.5 * Math.log10(1 + bps / 1e6)
 function fitPoints(sites: MapSite[]): [number, number][] {
   const bridges = sites.filter((s) => s.bridge).map((s) => s.at);
   if (!bridges.length) return sites.map((s) => s.at);
-  return sites.filter((s) => s.bridge || bridges.some((b) => Math.abs(b[0] - s.at[0]) <= 50 && Math.abs(b[1] - s.at[1]) <= 32)).map((s) => s.at);
+  return sites.filter((s) => !s.dim).filter((s) => s.bridge || bridges.some((b) => Math.abs(b[0] - s.at[0]) <= 50 && Math.abs(b[1] - s.at[1]) <= 32)).map((s) => s.at);
 }
 
 const ASPECT = 0.78; // geo aspectScale: a degree of latitude is drawn this much shorter than one of longitude
@@ -76,11 +86,12 @@ function view(points: [number, number][], w: number, h: number): { center: [numb
   return { center: [(x0 + x1) / 2, (y0 + y1) / 2 + 1], zoom: Math.max(1, Math.min(10, (want / whole) * 0.95)) };
 }
 
-export function WorldMap({ sites, routes, countries, colors, selected, onSelect, height }: {
+export function WorldMap({ sites, routes, countries, colors, look, selected, onSelect, height }: {
   sites: MapSite[];
   routes: MapRoute[];
   countries: string[]; // ISO codes to tint: they host nodes
   colors: MapColors;
+  look: MapLook;
   selected: string | null; // a site or route id
   onSelect: (id: string | null) => void;
   height: number | string;
@@ -91,7 +102,7 @@ export function WorldMap({ sites, routes, countries, colors, selected, onSelect,
   select.current = onSelect;
   // The view is fitted once per set of sites, not on every refresh: a user
   // who zoomed in keeps the zoom when the numbers update.
-  const fitKey = sites.map((s) => s.id).sort().join(',');
+  const fitKey = sites.filter((s) => !s.dim).map((s) => s.id).sort().join(',');
   const fitted = useRef('');
 
   useEffect(() => {
@@ -123,12 +134,12 @@ export function WorldMap({ sites, routes, countries, colors, selected, onSelect,
       id: r.id,
       coords: [byId.get(r.from)!.at, byId.get(r.to)!.at],
       hint: r.hint,
-      lineStyle: { opacity: routeOn(r) ? undefined : 0.08, ...extra },
+      lineStyle: { opacity: routeOn(r) ? undefined : 0.08, curveness: r.curveness, ...extra },
     }));
     const idle = placed(routes).filter((r) => !r.active);
     const live = placed(routes).filter((r) => r.active);
     const tiers = [0, 1, 2].map((t) => live.filter((r) => tier(r.bps ?? 0) === t));
-    const speeds = [7, 4, 2.2];
+    const speeds = [7, 4, 2.2].map((x) => x * { calm: 1.8, normal: 1, fast: 0.55 }[look.speed]);
     const sizes = [3.5, 4.5, 6];
 
     const series: object[] = [
@@ -140,18 +151,18 @@ export function WorldMap({ sites, routes, countries, colors, selected, onSelect,
       },
       ...tiers.map((rs, t) => ({
         type: 'lines', name: `live${t}`, coordinateSystem: 'geo', zlevel: 2,
-        effect: { show: true, period: speeds[t], trailLength: 0.42, symbol: 'circle', symbolSize: sizes[t], color: '#ffffff' },
-        lineStyle: { color: glow, opacity: 0.7, curveness: 0.22, shadowBlur: 10, shadowColor: glow },
+        effect: { show: look.animate, period: speeds[t], trailLength: 0.42, symbol: 'circle', symbolSize: sizes[t], ...(look.trail === 'white' ? { color: '#ffffff' } : {}) },
+        lineStyle: { opacity: 0.75, curveness: 0.22, shadowBlur: 10 },
         emphasis: { lineStyle: { opacity: 1 } },
-        data: lines(rs, {}).map((d, i) => ({ ...d, lineStyle: { ...d.lineStyle, width: width(rs[i].bps ?? 0) } })),
+        data: lines(rs, {}).map((d, i) => ({ ...d, lineStyle: { ...d.lineStyle, width: width(rs[i].bps ?? 0), color: rs[i].color, shadowColor: rs[i].color } })),
       })),
       {
         type: 'effectScatter', name: 'bridges', coordinateSystem: 'geo', zlevel: 4,
         labelLayout: { hideOverlap: true },
-        rippleEffect: { brushType: 'stroke', scale: 3.2, period: 4 },
+        rippleEffect: { brushType: 'stroke', scale: look.animate ? 3.2 : 1, period: 4 },
         itemStyle: { color: glow, shadowBlur: 14, shadowColor: glow },
         label: {
-          show: true, position: 'right', distance: 8, formatter: (p: { data: { text: string } }) => p.data.text,
+          show: look.labels !== 'none', position: 'right', distance: 8, formatter: (p: { data: { text: string } }) => p.data.text,
           color: colors.text, fontSize: 13, fontWeight: 600,
           fontFamily: `${FLAG_FONT}, ${getComputedStyle(document.body).fontFamily}`,
           backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1, borderRadius: 8, padding: [4, 8],
@@ -167,17 +178,18 @@ export function WorldMap({ sites, routes, countries, colors, selected, onSelect,
         labelLayout: { hideOverlap: true },
         itemStyle: { color: colors.surface, borderColor: glow, borderWidth: 2 },
         label: {
-          show: true, position: 'right', distance: 6, formatter: (p: { data: { text: string } }) => p.data.text,
+          show: look.labels === 'all', position: 'right', distance: 6, formatter: (p: { data: { text: string } }) => p.data.text,
           color: colors.text, fontSize: 12,
           fontFamily: `${FLAG_FONT}, ${getComputedStyle(document.body).fontFamily}`,
           textBorderColor: colors.body, textBorderWidth: 3,
         },
-        emphasis: { scale: 1.6 },
+        emphasis: { scale: 1.6, label: { show: true } },
         data: sites.filter((s) => !s.bridge).map((s) => {
           const on = focus([s.id]) || routes.some((r) => r.id === selected && (r.from === s.id || r.to === s.id));
           return {
-            id: s.id, name: s.label, value: s.at, text: s.label, hint: s.hint, symbolSize: 8 + Math.min(6, s.nodes),
-            itemStyle: { opacity: on ? 1 : 0.25 },
+            id: s.id, name: s.label, value: s.at, text: s.label, hint: s.hint, symbolSize: s.dim ? 6 : 8 + Math.min(6, s.nodes),
+            itemStyle: s.dim ? { opacity: on ? 0.7 : 0.2, color: colors.dimmed, borderColor: colors.dimmed, borderWidth: 0 } : { opacity: on ? 1 : 0.25 },
+            label: s.dim ? { show: false } : undefined,
           };
         }),
       },
@@ -208,7 +220,7 @@ export function WorldMap({ sites, routes, countries, colors, selected, onSelect,
     if (document.fonts && !document.fonts.check(`12px ${FLAG_FONT}`, '\u{1F1F7}\u{1F1FA}')) {
       document.fonts.load(`12px ${FLAG_FONT}`, '\u{1F1F7}\u{1F1FA}').then(() => chart.current?.setOption(opt, { replaceMerge: ['series'] })).catch(() => {});
     }
-  }, [sites, routes, countries, colors, selected, byId, fitKey]);
+  }, [sites, routes, countries, colors, look, selected, byId, fitKey]);
 
   return <div ref={ref} style={{ width: '100%', height }} />;
 }
