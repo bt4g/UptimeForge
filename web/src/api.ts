@@ -117,7 +117,11 @@ export interface ProbeConfig {
   labels_locked?: string[];
   /** The Remnawave panel node (its uuid) this server is, when their names differ. */
   remnawave_node?: string;
+  /** Set by hand in the servers list; empty: a node when the panel has it, else infra. */
+  class?: ServerClass;
 }
+
+export type ServerClass = 'node' | 'infra';
 
 /** isChecker: a volunteer probe point, not our infrastructure. */
 export const isChecker = (p: { config?: ProbeConfig; labels?: Record<string, string> }) =>
@@ -129,6 +133,8 @@ export interface ProbeRow extends ProbeStatus {
   traffic_24h?: { rx: number; tx: number };
   /** The uuid of the Remnawave node this server is: linked by hand, by name or by address (the hub matches). */
   rw_node?: string;
+  /** The class in effect; none for a checker. */
+  class?: ServerClass;
 }
 
 /** An invite code for a checker agent; the code itself is shown once, on creation. */

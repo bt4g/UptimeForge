@@ -178,6 +178,26 @@ func TestAPIFlow(t *testing.T) {
 		}
 		time.Sleep(300 * time.Millisecond)
 	}
+	if p := probes.Probes[1]; p.Class != hub.ClassInfra {
+		t.Fatalf("a server outside the panel is %q", p.Class)
+	}
+	// The class set by hand wins, and saving it keeps the agent's token.
+	var marked struct {
+		Install *Install `json:"install"`
+	}
+	if code := c.do("PUT", "/api/v1/probes/home", map[string]any{"id": "home", "name": "Дом", "probing": true, "class": "node", "labels": map[string]string{"country": "ru"}}, &marked); code != 200 || marked.Install != nil {
+		t.Fatalf("set class: %d, new token %v", code, marked.Install != nil)
+	}
+	var after struct {
+		Probes []ProbeRow `json:"probes"`
+	}
+	c.do("GET", "/api/v1/probes", nil, &after)
+	if p := after.Probes[1]; p.Class != hub.ClassNode || p.Config.Class != hub.ClassNode || !p.Online {
+		t.Fatalf("marked server: class %q, config %q, online %v", p.Class, p.Config.Class, p.Online)
+	}
+	if code := c.do("PUT", "/api/v1/probes/home", map[string]any{"id": "home", "class": "boss"}, nil); code != 400 {
+		t.Fatalf("bad class: %d", code)
+	}
 	if p := probes.Probes[1]; p.Metrics == nil || p.SysInfo == nil || p.Metrics.MemTotal == 0 || p.Config.TokenHash != "" {
 		t.Fatalf("agent probe row: %+v", p)
 	}

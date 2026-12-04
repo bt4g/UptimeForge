@@ -2713,6 +2713,8 @@ func TestCheckerRoleValidation(t *testing.T) {
 		{"trusted server", ProbeConfig{ID: "s", Token: "token-s-0123456789", Trusted: true}, "trusted"},
 		{"unknown role", ProbeConfig{ID: "u", Token: "token-u-0123456789", Role: "boss"}, "role"},
 		{"linked checker", ProbeConfig{ID: "k", Token: "token-k-0123456789", Role: RoleChecker, RemnawaveNode: "u1"}, "remnawave_node"},
+		{"unknown class", ProbeConfig{ID: "c", Token: "token-c-0123456789", Class: "boss"}, "class"},
+		{"classed checker", ProbeConfig{ID: "d", Token: "token-d-0123456789", Role: RoleChecker, Class: ClassInfra}, "class"},
 	}
 	for _, tc := range cases {
 		c := &Config{Probes: []ProbeConfig{tc.p}}
@@ -2725,6 +2727,8 @@ func TestCheckerRoleValidation(t *testing.T) {
 		// A stale label from when it was a checker must not keep it in "role=checker".
 		{ID: "srv", Token: "token-srv-0123456789", Role: RoleServer, Labels: map[string]string{"role": RoleChecker}},
 		{ID: "lnk", Token: "token-lnk-0123456789", RemnawaveNode: "5b0c1c9e-2f8a-4c3e-9d41-7a2b6e0f1d23"},
+		{ID: "inf", Token: "token-inf-0123456789", Class: ClassInfra},
+		{ID: "loc", Local: true, Class: ClassNode},
 	}}
 	if err := c.normalize(); err != nil {
 		t.Fatal(err)

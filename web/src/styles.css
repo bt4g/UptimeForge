@@ -266,6 +266,55 @@ body {
   background: light-dark(var(--mantine-color-body), var(--mantine-color-dark-6));
 }
 
+/* All servers / nodes / infrastructure, above the systems table */
+.uf-scope {
+  display: inline-flex;
+  max-width: 100%;
+  overflow-x: auto;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 12px;
+  border: 1px solid var(--mantine-color-default-border);
+  background: light-dark(var(--mantine-color-gray-0), var(--mantine-color-dark-7));
+}
+.uf-scope-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--mantine-color-dimmed);
+  transition: background 120ms ease, color 120ms ease;
+}
+.uf-scope-item:hover { color: var(--mantine-color-text); }
+.uf-scope-item[data-active] {
+  color: var(--mantine-color-text);
+  background: color-mix(in srgb, var(--mantine-primary-color-filled) 16%, light-dark(#fff, var(--mantine-color-dark-6)));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--mantine-primary-color-filled) 45%, transparent);
+}
+.uf-scope-short { display: none; }
+.uf-scope-n { font-variant-numeric: tabular-nums; opacity: 0.65; }
+.uf-scope-bad {
+  min-width: 20px;
+  padding: 0 6px;
+  border-radius: 10px;
+  font-size: 12px;
+  line-height: 20px;
+  text-align: center;
+  color: #d03b3b;
+  background: color-mix(in srgb, #d03b3b 16%, transparent);
+}
+@media (max-width: 48em) {
+  .uf-scope { display: flex; }
+  .uf-scope-item { flex: 1 0 auto; justify-content: center; gap: 6px; padding: 0 8px; }
+  .uf-scope-item > svg, .uf-scope-long { display: none; }
+  .uf-scope-short { display: inline; }
+}
+
 .uf-sys {
   table-layout: fixed;
   border-collapse: separate;

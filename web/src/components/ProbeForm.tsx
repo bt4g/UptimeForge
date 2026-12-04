@@ -1,7 +1,7 @@
 import { Alert, Autocomplete, Button, Group, Modal, NumberInput, SegmentedControl, Select, Stack, Switch, Tabs, Text, TextInput, Textarea } from '@mantine/core';
 import { IconAlertCircle, IconAlertTriangle, IconBrandDocker, IconBinary, IconTerminal2 } from '@tabler/icons-react';
 import { useEffect, useRef, useState } from 'react';
-import { api, ApiError, queryClient, useRemnawave, type Install, type NetworkView, type ProbeConfig } from '../api';
+import { api, ApiError, queryClient, useRemnawave, type Install, type NetworkView, type ProbeConfig, type ServerClass } from '../api';
 import { countryMatches, countryOptions, flag } from '../format';
 import { useCommon, useLang, useT } from '../i18n';
 import { CopyBlock, notifyOk } from './Misc';
@@ -29,6 +29,7 @@ const L = {
     role: 'Чья это машина', r_server: 'Наша инфраструктура', r_checker: 'Агент проверок',
     r_checker_hint: 'Чужая машина (доброволец): получает только проверки, выбранные явно, метрики хоста не шлёт, её офлайн не тревога.',
     trusted: 'Доверенный', trusted_hint: 'Получит проверки с секретами: VPN-ссылки, подписки, пароли. Включайте только для машин, владельцу которых доверяете.',
+    cls: 'Тип сервера', cls_auto: 'Авто', cls_node: 'Нода', cls_infra: 'Инфраструктура', cls_hint: 'Для вкладок в списке серверов. Авто: нода, если сервер есть в панели Remnawave, иначе инфраструктура.',
     asn: 'ASN', from_net: 'Определено по сети агента. Измените — и значение закрепится; очистите — снова будет браться из сети.', locked: 'Задано вручную. Очистите поле, чтобы снова брать из сети.',
   },
   en: {
@@ -53,6 +54,7 @@ const L = {
     role: 'Whose machine', r_server: 'Our infrastructure', r_checker: 'Checker agent',
     r_checker_hint: 'Someone else’s machine (a volunteer): it runs only the checks aimed at it, sends no host metrics, and going offline is not an alert.',
     trusted: 'Trusted', trusted_hint: 'Gets checks with secrets: VPN links, subscriptions, passwords. Only for machines whose owner you trust.',
+    cls: 'Server type', cls_auto: 'Auto', cls_node: 'Node', cls_infra: 'Infrastructure', cls_hint: 'For the tabs of the servers list. Auto: a node when the Remnawave panel has the server, infrastructure otherwise.',
     asn: 'ASN', from_net: 'Found from the agent’s network. Change it and the value sticks; clear it and it follows the network again.', locked: 'Set by hand. Clear the field to follow the network again.',
   },
 };
@@ -156,6 +158,7 @@ export function probeBody(next: ProbeConfig, shown: Record<string, string>): Pro
     delete body.labels_locked;
     return body;
   }
+  delete body.class;
   const locked = new Set(next.labels_locked ?? []);
   for (const k of NETWORK_LABELS) {
     const v = body.labels![k] ?? '';
@@ -271,8 +274,17 @@ export function ProbeForm({ initial, network, opened, onClose, hubURL }: {
               <SegmentedControl value={checker ? 'checker' : 'server'} fullWidth
                 data={[{ value: 'server', label: t('r_server') }, { value: 'checker', label: t('r_checker') }]}
                 // Trusted belongs to a checker: the hub refuses it on anything else.
-                onChange={(v) => setP((x) => (v === 'checker' ? { ...x, role: 'checker', remnawave_node: undefined } : { ...x, role: undefined, trusted: undefined }))} />
+                onChange={(v) => setP((x) => (v === 'checker' ? { ...x, role: 'checker', remnawave_node: undefined, class: undefined } : { ...x, role: undefined, trusted: undefined }))} />
               {checker && <Text size="xs" c="dimmed">{t('r_checker_hint')}</Text>}
+            </Stack>
+          )}
+          {!(mode === 'agent' && checker) && (
+            <Stack gap={6}>
+              <Text size="sm" fw={500}>{t('cls')}</Text>
+              <SegmentedControl value={p.class ?? 'auto'} fullWidth
+                data={[{ value: 'auto', label: t('cls_auto') }, { value: 'node', label: t('cls_node') }, { value: 'infra', label: t('cls_infra') }]}
+                onChange={(v) => setP((x) => ({ ...x, class: v === 'auto' ? undefined : (v as ServerClass) }))} />
+              <Text size="xs" c="dimmed">{t('cls_hint')}</Text>
             </Stack>
           )}
           {!checker && rwq.data?.configured && (
