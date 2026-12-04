@@ -54,6 +54,7 @@ probes:
     name: DC · RU 1
     token: ${UF_TOKEN_RU1}
     probing: true
+    # class: infra   # or node; empty: a node when the Remnawave panel has it, else infra
     labels: {country: ru, kind: dc}
 
   - id: ru-dc-2

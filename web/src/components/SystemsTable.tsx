@@ -4,21 +4,21 @@ import {
 } from '@mantine/core';
 import { modals } from '@mantine/modals';
 import {
-  IconActivity, IconAdjustmentsHorizontal, IconArrowDown, IconArrowUp, IconArrowsSort, IconClock, IconCpu, IconDatabase, IconDots,
+  IconActivity, IconAdjustmentsHorizontal, IconArrowDown, IconArrowUp, IconArrowsSort, IconClock, IconBuilding, IconCheck, IconCpu, IconDatabase, IconDots,
   IconExternalLink, IconGauge, IconKey, IconNetwork, IconPencil, IconPlugConnected, IconPlus, IconSearch, IconServer2, IconShieldCheck,
-  IconSortAscending, IconSortDescending, IconStack2, IconTransfer, IconTrash, IconUsers, IconWifi, type Icon,
+  IconSortAscending, IconSortDescending, IconStack2, IconTransfer, IconTrash, IconUsers, IconWifi, IconWorld, type Icon,
 } from '@tabler/icons-react';
 import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
 import {
-  api, enc, isChecker, queryClient, useMeta, useRemnawave, useRemnawaveUsers, type Incident, type Install, type ProbeRow, type RemnawaveNode,
+  api, enc, isChecker, queryClient, useMeta, useRemnawave, useRemnawaveUsers, type Incident, type Install, type ProbeRow, type RemnawaveNode, type ServerClass,
 } from '../api';
 import { bitrate, bytes, compact, days, duration, flag, num } from '../format';
 import { useCommon, useLang, useT } from '../i18n';
 import { usePrefs, type BarStyle, type Prefs } from '../prefs';
 import { sig, status } from '../theme';
 import { clickableRow, notifyError, notifyOk } from './Misc';
-import { ProbeForm, TokenModal } from './ProbeForm';
+import { probeBody, ProbeForm, TokenModal } from './ProbeForm';
 import { Dot } from './Status';
 
 const L = {
@@ -41,6 +41,8 @@ const L = {
     rotate_confirm: 'Текущий агент отключится, его нужно будет запустить с новым токеном.', new_token: 'Новый токен',
     read: 'чт', write: 'зп',
     bars: 'Полоски', b_pill: 'Капсула', b_line: 'Линия', b_thin: 'Тонкая', b_segments: 'Сегменты', b_gradient: 'Градиент', b_ring: 'Кольцо', b_none: 'Только число',
+    scope: 'Какие серверы показывать', sc_all: 'Все серверы', sc_node: 'Ноды', sc_infra: 'Инфраструктура', ss_all: 'Все', ss_node: 'Ноды', ss_infra: 'Инфра', sc_bad: 'с проблемами: {0}', infra: 'Инфра',
+    cls: 'Тип сервера', cls_auto: 'Авто: {0}', cls_node: 'Нода', cls_infra: 'Инфраструктура', cls_saved: '{0}: {1}',
     move: 'Перетащите заголовок, чтобы поменять колонки местами', menu: 'Действия: {0}', vcpu: '{0} vCPU',
   },
   en: {
@@ -62,6 +64,8 @@ const L = {
     rotate_confirm: 'The running agent will disconnect and must restart with the new token.', new_token: 'New token',
     read: 'r', write: 'w',
     bars: 'Bars', b_pill: 'Pill', b_line: 'Line', b_thin: 'Thin', b_segments: 'Segments', b_gradient: 'Gradient', b_ring: 'Ring', b_none: 'Number only',
+    scope: 'Which servers to show', sc_all: 'All servers', sc_node: 'Nodes', sc_infra: 'Infrastructure', ss_all: 'All', ss_node: 'Nodes', ss_infra: 'Infra', sc_bad: '{0} with problems', infra: 'Infra',
+    cls: 'Server type', cls_auto: 'Auto: {0}', cls_node: 'Node', cls_infra: 'Infrastructure', cls_saved: '{0}: {1}',
     move: 'Drag a header to move the column', menu: 'Actions: {0}', vcpu: '{0} vCPU',
   },
 };
@@ -307,10 +311,35 @@ function ViewMenu({ prefs, setPrefs, counts, t, sort, setSort }: {
             <Checkbox key={c.id} size="xs" px={6} py={3} label={t(c.id as 'cpu')} checked={cols.includes(c.id)}
               onChange={(e) => setPrefs({ columns: e.currentTarget.checked ? COLUMNS.map((x) => x.id).filter((id) => id === c.id || cols.includes(id)) : cols.filter((x) => x !== c.id) })} />
           ))}
-          <Button size="compact-xs" variant="subtle" mt={6} onClick={() => setPrefs({ columns: undefined, widths: undefined, sort: undefined, density: undefined, status: undefined, bar: undefined })}>{t('reset')}</Button>
+          <Button size="compact-xs" variant="subtle" mt={6} onClick={() => setPrefs({ columns: undefined, widths: undefined, sort: undefined, density: undefined, status: undefined, scope: undefined, bar: undefined })}>{t('reset')}</Button>
         </Stack>
       </ScrollArea.Autosize>
     </Group>
+  );
+}
+
+type Scope = 'all' | ServerClass;
+
+const SCOPE_ICON: Record<Scope, Icon> = { all: IconServer2, node: IconWorld, infra: IconBuilding };
+
+/** ScopeBar picks all servers, the VPN nodes or the infrastructure, each with its count and how many have problems. */
+function ScopeBar({ value, onChange, counts, t }: { value: Scope; onChange: (s: Scope) => void; counts: Record<Scope, { n: number; bad: number }>; t: T }) {
+  return (
+    <Box className="uf-scope" role="group" aria-label={t('scope')}>
+      {(['all', 'node', 'infra'] as const).map((s) => {
+        const I = SCOPE_ICON[s];
+        const { n, bad } = counts[s];
+        return (
+          <UnstyledButton key={s} className="uf-scope-item" data-active={value === s || undefined} aria-pressed={value === s} onClick={() => onChange(s)}>
+            <I size={17} stroke={1.8} style={{ flex: 'none' }} />
+            <span className="uf-scope-long">{t(`sc_${s}`)}</span>
+            <span className="uf-scope-short">{t(`ss_${s}`)}</span>
+            <span className="uf-scope-n">{n}</span>
+            {bad > 0 && <Tooltip label={t('sc_bad', bad)}><span className="uf-scope-bad" aria-label={t('sc_bad', bad)}>{bad}</span></Tooltip>}
+          </UnstyledButton>
+        );
+      })}
+    </Box>
   );
 }
 
@@ -321,7 +350,7 @@ function ViewMenu({ prefs, setPrefs, counts, t, sort, setSort }: {
  */
 export function SystemsTable({ probes: all, hubURL, incidents }: { probes: ProbeRow[]; hubURL: string; incidents: Incident[] }) {
   // Checker agents are other people's machines: they have their own tab.
-  const probes = useMemo(() => all.filter((p) => !isChecker(p)), [all]);
+  const servers = useMemo(() => all.filter((p) => !isChecker(p)), [all]);
   const t = useT(L);
   const c = useCommon();
   const { lang } = useLang();
@@ -351,6 +380,14 @@ export function SystemsTable({ probes: all, hubURL, incidents }: { probes: Probe
     }
     return m;
   }, [incidents]);
+  const scopes = useMemo(() => {
+    const count = (list: ProbeRow[]) => ({ n: list.length, bad: list.filter((p) => stateOf(p, alerts.get(p.id) ?? []) !== 'ok').length });
+    return { all: count(servers), node: count(servers.filter((p) => p.class === 'node')), infra: count(servers.filter((p) => p.class === 'infra')) };
+  }, [servers, alerts]);
+  // With one class only there is nothing to choose: no bar, and a saved choice must not hide everything.
+  const scoped = scopes.node.n > 0 && scopes.infra.n > 0;
+  const scope: Scope = scoped ? prefs.scope ?? 'all' : 'all';
+  const probes = useMemo(() => (scope === 'all' ? servers : servers.filter((p) => p.class === scope)), [servers, scope]);
   const ctx: Ctx = { t, lang, hubVersion: meta.data?.version, rw, usersHourAgo, alerts, bar: prefs.bar ?? 'pill' };
 
   const visible = (prefs.columns ?? DEFAULT_COLUMNS).map((id) => COLUMNS.find((x) => x.id === id)).filter((x): x is Col => !!x)
@@ -446,6 +483,15 @@ export function SystemsTable({ probes: all, hubURL, incidents }: { probes: Probe
     window.addEventListener('pointerup', up);
   };
 
+  const setClass = async (p: ProbeRow, cls?: ServerClass) => {
+    try {
+      await api('PUT', `/api/v1/probes/${enc(p.id)}`, probeBody({ ...p.config, class: cls }, {}));
+      await queryClient.invalidateQueries();
+      notifyOk(t('cls_saved', p.name, cls ? t(`cls_${cls}`) : t('cls_auto', t(p.rw_node ? 'cls_node' : 'cls_infra'))));
+    } catch (e) {
+      notifyError(e);
+    }
+  };
   const remove = (p: ProbeRow) => modals.openConfirmModal({
     title: t('delete'), children: <Text size="sm">{t('confirm', p.name)}</Text>, labels: { confirm: t('delete'), cancel: c('cancel') },
     confirmProps: { color: 'red' },
@@ -505,7 +551,7 @@ export function SystemsTable({ probes: all, hubURL, incidents }: { probes: Probe
     // Hardware, not the OS: an agent in Docker reports its container's Alpine.
     const hw = p.sysinfo ? [p.sysinfo.cores ? t('vcpu', p.sysinfo.cores) : '', p.sysinfo.mem_total ? bytes(p.sysinfo.mem_total, 0) : ''] : [];
     const what = p.mode === 'agent' ? hw : [t(p.mode === 'via' ? 'via' : 'hub')];
-    return [where, ...what].filter(Boolean).join(' · ');
+    return [scoped && scope === 'all' && p.class === 'infra' ? t('infra') : '', where, ...what].filter(Boolean).join(' · ');
   };
 
   // A Remnawave capsule in front of the name takes the room of a narrow column.
@@ -536,6 +582,8 @@ export function SystemsTable({ probes: all, hubURL, incidents }: { probes: Probe
           {isAdmin && <Button radius="md" leftSection={<IconPlus size={16} />} onClick={() => setAdding(true)}>{t('add')}</Button>}
         </Group>
       </Group>
+
+      {scoped && <Box px="lg" pb="md"><ScopeBar value={scope} onChange={(s) => setPrefs({ scope: s })} counts={scopes} t={t} /></Box>}
 
       <Box className="uf-scroll-x" px="md" pb="md">
         <table className="uf-sys" data-density={density} style={{ width: custom ? `max(100%, ${total}px)` : `max(100%, ${floor}px)`, ['--uf-row' as string]: `${ROW[density]}px` }}>
@@ -587,6 +635,16 @@ export function SystemsTable({ probes: all, hubURL, incidents }: { probes: Probe
                           <>
                             <Menu.Item leftSection={<IconPencil size={15} />} onClick={() => setEditing(p)}>{t('edit')}</Menu.Item>
                             {p.mode === 'agent' && <Menu.Item leftSection={<IconKey size={15} />} onClick={() => rotate(p)}>{t('rotate')}</Menu.Item>}
+                            <Menu.Divider />
+                            <Menu.Label>{t('cls')}</Menu.Label>
+                            {([undefined, 'node', 'infra'] as const).map((k) => {
+                              const on = p.config.class === k;
+                              return (
+                                <Menu.Item key={k ?? 'auto'} disabled={on} leftSection={on ? <IconCheck size={15} /> : <Box w={15} />} onClick={() => setClass(p, k)}>
+                                  {k ? t(`cls_${k}`) : t('cls_auto', t(p.rw_node ? 'cls_node' : 'cls_infra'))}
+                                </Menu.Item>
+                              );
+                            })}
                             <Menu.Divider />
                             <Menu.Item color="red" leftSection={<IconTrash size={15} />} onClick={() => remove(p)}>{t('delete')}</Menu.Item>
                           </>

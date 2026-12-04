@@ -11,6 +11,7 @@ export interface Prefs {
   widths?: Record<string, number>; // column widths in px
   sort?: [string, boolean]; // column, descending
   status?: 'all' | 'online' | 'offline' | 'problems';
+  scope?: 'all' | 'node' | 'infra'; // which servers the systems table shows
   font?: string; // interface font id (fonts.ts)
   numFont?: string; // numbers font id: "ui" or a monospace one
   bar?: BarStyle; // how usage bars are drawn in the systems table

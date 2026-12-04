@@ -288,11 +288,18 @@ type ProbeConfig struct {
 	// uuid, for a server named apart from its node. Empty: matched by name
 	// (IsNodeProbe).
 	RemnawaveNode string `yaml:"remnawave_node" json:"remnawave_node,omitempty"`
+
+	// Class sorts a server in the servers list: ClassNode or ClassInfra.
+	// Empty: a node when the panel has it, else infrastructure.
+	Class string `yaml:"class" json:"class,omitempty"`
 }
 
 const (
 	RoleServer  = "server"
 	RoleChecker = "checker"
+
+	ClassNode  = "node"
+	ClassInfra = "infra"
 )
 
 func (p *ProbeConfig) Virtual() bool { return p.Via != "" || p.Local }
@@ -617,6 +624,12 @@ func (c *Config) normalize() error {
 		}
 		if p.RemnawaveNode != "" && (p.Checker() || len(p.RemnawaveNode) > 64) {
 			return fmt.Errorf("probe %s: remnawave_node is a panel node uuid, only for servers", p.ID)
+		}
+		switch {
+		case p.Class != "" && p.Class != ClassNode && p.Class != ClassInfra:
+			return fmt.Errorf("probe %s: class must be %s or %s", p.ID, ClassNode, ClassInfra)
+		case p.Class != "" && p.Checker():
+			return fmt.Errorf("probe %s: class is only for servers", p.ID)
 		}
 		if p.Trusted && !p.Checker() {
 			return fmt.Errorf("probe %s: trusted is only for role %s", p.ID, RoleChecker)

@@ -32,3 +32,25 @@ func TestMatchNodes(t *testing.T) {
 		t.Fatalf("no panel, no nodes: %v", got)
 	}
 }
+
+// A server's class is the one set by hand, else a node when the panel has
+// it; a checker has none.
+func TestServerClass(t *testing.T) {
+	cases := []struct {
+		name string
+		cfg  hub.ProbeConfig
+		node string
+		want string
+	}{
+		{"panel node", hub.ProbeConfig{}, "u1", hub.ClassNode},
+		{"not in the panel", hub.ProbeConfig{}, "", hub.ClassInfra},
+		{"panel node marked infra", hub.ProbeConfig{Class: hub.ClassInfra}, "u1", hub.ClassInfra},
+		{"marked node", hub.ProbeConfig{Class: hub.ClassNode}, "", hub.ClassNode},
+		{"checker", hub.ProbeConfig{Role: hub.RoleChecker}, "", ""},
+	}
+	for _, tc := range cases {
+		if got := serverClass(tc.cfg, tc.node); got != tc.want {
+			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}

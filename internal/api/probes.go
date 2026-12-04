@@ -26,6 +26,22 @@ type ProbeRow struct {
 	// RwNode is the uuid of the Remnawave panel node this server is
 	// (hub.MatchNode): linked by hand, by name or by address.
 	RwNode string `json:"rw_node,omitempty"`
+	// Class is hub.ClassNode or hub.ClassInfra, empty for a checker.
+	Class string `json:"class,omitempty"`
+}
+
+// serverClass is a server's class: the one set by hand, else a node when it
+// is one in the panel (rwNode). A checker has none.
+func serverClass(p hub.ProbeConfig, rwNode string) string {
+	switch {
+	case p.Checker():
+		return ""
+	case p.Class != "":
+		return p.Class
+	case rwNode != "":
+		return hub.ClassNode
+	}
+	return hub.ClassInfra
 }
 
 func (s *Server) listProbes(w http.ResponseWriter, r *http.Request) {
@@ -48,7 +64,7 @@ func (s *Server) listProbes(w http.ResponseWriter, r *http.Request) {
 	rows := make([]ProbeRow, 0, len(snap.Probes))
 	for _, ps := range snap.Probes {
 		it := items[ps.ID]
-		row := ProbeRow{ProbeStatus: ps, Config: it.ProbeConfig, Managed: it.Managed, RwNode: rw[ps.ID]}
+		row := ProbeRow{ProbeStatus: ps, Config: it.ProbeConfig, Managed: it.Managed, RwNode: rw[ps.ID], Class: serverClass(it.ProbeConfig, rw[ps.ID])}
 		if tr, ok := traffic[ps.ID]; ok {
 			row.Traffic24h = &tr
 		}

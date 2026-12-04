@@ -115,10 +115,10 @@ func main() {
 	probes := []hub.ProbeConfig{
 		{ID: "hub", Name: "Hub · Amsterdam", Local: true, Labels: map[string]string{"country": "nl", "kind": "dc"}},
 		{ID: "ru-home", Name: "Home · Moscow", Via: via, Labels: map[string]string{"country": "ru", "city": "msk", "kind": "home", "isp": "rostelecom"}},
-		{ID: "ru-msk", Name: "DC · Moscow", Via: via, Labels: map[string]string{"country": "ru", "city": "msk", "kind": "dc"}},
+		{ID: "ru-msk", Name: "DC · Moscow", Via: via, Class: hub.ClassNode, Labels: map[string]string{"country": "ru", "city": "msk", "kind": "dc"}},
 		{ID: "de-hetzner", Name: "Hetzner · DE", Probing: true, Labels: map[string]string{"country": "de", "kind": "dc"}},
-		{ID: "fi-dc", Name: "DC · FI", Probing: true, Labels: map[string]string{"country": "fi", "kind": "dc"}},
-		{ID: "kz-ps", Name: "PS · Almaty", Probing: true, Labels: map[string]string{"country": "kz", "kind": "dc"}},
+		{ID: "fi-dc", Name: "DC · FI", Probing: true, RemnawaveNode: demoUUID(9), Labels: map[string]string{"country": "fi", "kind": "dc"}},
+		{ID: "kz-ps", Name: "PS · Almaty", Probing: true, RemnawaveNode: demoUUID(0), Labels: map[string]string{"country": "kz", "kind": "dc"}},
 		// Checker agents: volunteers' home machines, invited with a one-time code.
 		{ID: "vol-spb", Name: "Volunteer · Saint Petersburg", Role: hub.RoleChecker, Trusted: true, Labels: map[string]string{"country": "ru", "asn": "as8359", "isp": "mts"}},
 		{ID: "vol-kzn", Name: "Volunteer · Kazan", Role: hub.RoleChecker, Labels: map[string]string{"country": "ru", "asn": "as3216", "isp": "beeline"}},
